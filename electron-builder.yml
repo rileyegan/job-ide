@@ -1,0 +1,18 @@
+appId: local.job-ide.desktop
+productName: Job IDE
+directories:
+  output: release
+files:
+  - dist/**
+  - electron/**
+  - package.json
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+  # Ad-hoc signature for a local install. Hardened runtime needs an Apple
+  # certificate, and without it the app can be killed on launch.
+  identity: "-"
+  hardenedRuntime: false
+dmg:
+  title: Job IDE

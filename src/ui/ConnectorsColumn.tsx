@@ -1,0 +1,227 @@
+import { useState, type FormEvent } from "react";
+import { dateInputToIso } from "../core/dates";
+import type { ManualInput } from "../core/ledger";
+import { summarizeOutcomes } from "../core/outcomes";
+import type { ConnectorId, RemotePolicy, Snapshot, VisaStatus } from "../core/types";
+import { todayInputValue } from "./format";
+
+interface ConnectorsColumnProps {
+  snapshot: Snapshot;
+  onToggleConnector: (id: ConnectorId, enabled: boolean) => void;
+  onAddBoard: (token: string) => void;
+  onToggleBoard: (token: string, enabled: boolean) => void;
+  onRemoveBoard: (token: string) => void;
+  onAddManual: (input: Omit<ManualInput, "ids" | "now">) => void;
+}
+
+function optionalPay(value: string): number | null {
+  const trimmed = value.trim().replace(/[$,]/g, "");
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.round(parsed);
+}
+
+export function ConnectorsColumn({
+  snapshot,
+  onToggleConnector,
+  onAddBoard,
+  onToggleBoard,
+  onRemoveBoard,
+  onAddManual,
+}: ConnectorsColumnProps) {
+  const outcomes = summarizeOutcomes(snapshot);
+  const [token, setToken] = useState("");
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  function addBoard(event: FormEvent) {
+    event.preventDefault();
+    setBoardError(null);
+    try {
+      onAddBoard(token);
+      setToken("");
+    } catch (error) {
+      setBoardError(error instanceof Error ? error.message : "That slug could not be saved.");
+    }
+  }
+
+  function addManual(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const posted = String(form.get("posted") ?? "");
+    setManualError(null);
+    try {
+      onAddManual({
+        company: String(form.get("company") ?? ""),
+        title: String(form.get("title") ?? ""),
+        url: String(form.get("url") ?? ""),
+        location: String(form.get("location") ?? ""),
+        department: String(form.get("department") ?? ""),
+        remote: String(form.get("remote") ?? "unknown") as RemotePolicy,
+        postedAt: posted ? dateInputToIso(posted) : null,
+        compMin: optionalPay(String(form.get("comp") ?? "")),
+        compText: String(form.get("compText") ?? ""),
+        visa: String(form.get("visa") ?? "unknown") as VisaStatus,
+        notes: String(form.get("notes") ?? ""),
+      });
+      event.currentTarget.reset();
+    } catch (error) {
+      setManualError(error instanceof Error ? error.message : "That role could not be saved.");
+    }
+  }
+
+  return (
+    <aside className="rail">
+      <section>
+        <h2>Connectors</h2>
+        <ul className="toggle-list">
+          {snapshot.connectors.map((connector) => (
+            <li key={connector.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={connector.enabled}
+                  onChange={(event) => onToggleConnector(connector.id, event.target.checked)}
+                />
+                <span>
+                  {connector.id === "manual" ? "Manual" : connector.id === "ashby" ? "Ashby" : "Greenhouse"}
+                </span>
+              </label>
+              <p className="hint">
+                {connector.id === "manual"
+                  ? "Roles you type in. Nothing is fetched."
+                  : connector.id === "ashby"
+                    ? "Private and public companies that publish an Ashby board. The slug is the short name."
+                    : "Public company boards. A run downloads each saved slug."}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Greenhouse boards</h2>
+        <form onSubmit={addBoard} className="stack">
+          <label>
+            Board slug
+            <input
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              placeholder="gitlab"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </label>
+          <button type="submit">Save board</button>
+          {boardError ? <p className="error">{boardError}</p> : null}
+          <p className="hint">The slug is the last piece of boards.greenhouse.io/slug. A run does not fetch until you ask.</p>
+        </form>
+        <ul className="board-list">
+          {snapshot.boards.map((board) => (
+            <li key={board.token}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={board.enabled}
+                  onChange={(event) => onToggleBoard(board.token, event.target.checked)}
+                />
+                <span>{board.companyName || board.token}</span>
+              </label>
+              <span className="mono">{board.token}</span>
+              <button type="button" className="text-button" onClick={() => onRemoveBoard(board.token)}>
+                Remove slug
+              </button>
+              <p className="hint">
+                {board.lastImportedAt
+                  ? `Last fetch ${new Date(board.lastImportedAt).toLocaleString()}`
+                  : "Not fetched yet"}
+                . Removing the slug leaves saved roles in the ledger.
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Your record</h2>
+        <p className="record">
+          {outcomes.rolesAnswered} of {outcomes.rolesApplied} answered
+        </p>
+        <ul className="channel-list">
+          {outcomes.byChannel.map((row) => (
+            <li key={row.channel}>
+              <span>{row.channel === "referral" ? "Referral" : "Cold"}</span>
+              <span>
+                {row.rolesAnswered} of {row.rolesApplied}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="hint">{outcomes.note}</p>
+      </section>
+
+      <details>
+        <summary>Add a role by hand</summary>
+        <form onSubmit={addManual} className="stack">
+          <label>
+            Company
+            <input name="company" required />
+          </label>
+          <label>
+            Title
+            <input name="title" required />
+          </label>
+          <label>
+            Location
+            <input name="location" />
+          </label>
+          <label>
+            Link
+            <input name="url" type="url" placeholder="https://" />
+          </label>
+          <label>
+            Department
+            <input name="department" />
+          </label>
+          <label>
+            Remote
+            <select name="remote" defaultValue="unknown">
+              <option value="unknown">Unknown</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">Onsite</option>
+            </select>
+          </label>
+          <label>
+            Posted
+            <input name="posted" type="date" defaultValue={todayInputValue()} />
+          </label>
+          <label>
+            Yearly pay floor
+            <input name="comp" inputMode="numeric" />
+          </label>
+          <label>
+            Pay note
+            <input name="compText" />
+          </label>
+          <label>
+            Visa sponsorship
+            <select name="visa" defaultValue="unknown">
+              <option value="unknown">Unknown</option>
+              <option value="listed">Listed</option>
+              <option value="not_listed">Not listed</option>
+            </select>
+          </label>
+          <label>
+            Notes
+            <textarea name="notes" rows={3} />
+          </label>
+          <button type="submit">Save role</button>
+          {manualError ? <p className="error">{manualError}</p> : null}
+        </form>
+      </details>
+    </aside>
+  );
+}

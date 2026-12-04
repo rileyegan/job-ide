@@ -1,0 +1,217 @@
+import { useEffect, useMemo, useState } from "react";
+import { fetchGreenhouseBoard } from "../host/greenhouseClient";
+import { loadLedger, saveLedger } from "../host/persistence";
+import { EMPTY_FILTERS } from "../core/plan";
+import {
+  addBoard,
+  addLedgerEntry,
+  addManual,
+  addStageEvent,
+  emptySnapshot,
+  importGreenhouse,
+  parseSnapshot,
+  removeBoard,
+  removeRequisition,
+  search,
+  setBoardEnabled,
+  setConnectorEnabled,
+  updateRoleFacts,
+} from "../core/ledger";
+import type { ConnectorId, Filters, Snapshot } from "../core/types";
+import { ConnectorsColumn } from "./ConnectorsColumn";
+import { DetailColumn } from "./DetailColumn";
+import { QueryColumn } from "./QueryColumn";
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+export function App() {
+  const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
+  const [ready, setReady] = useState(false);
+  const [allowSave, setAllowSave] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [where, setWhere] = useState("On this machine");
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [now, setNow] = useState(() => new Date().toISOString());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [runNote, setRunNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadLedger()
+      .then((loaded) => {
+        if (cancelled) return;
+        setWhere(loaded.where);
+        if (loaded.error) {
+          setLoadError(loaded.error);
+          setAllowSave(false);
+          return;
+        }
+        if (loaded.snapshot == null) {
+          setSnapshot(emptySnapshot());
+          setAllowSave(true);
+          return;
+        }
+        const parsed = parseSnapshot(loaded.snapshot);
+        if (!parsed) {
+          setLoadError("This ledger is not version 1. Job IDE did not change it.");
+          setAllowSave(false);
+          return;
+        }
+        setSnapshot(parsed);
+        setAllowSave(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setLoadError(error instanceof Error ? error.message : "The ledger could not be opened.");
+        setAllowSave(false);
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !allowSave) return;
+    const timer = window.setTimeout(() => {
+      saveLedger(snapshot).then(
+        () => setSaveError(null),
+        (error: unknown) => {
+          setSaveError(error instanceof Error ? error.message : "The ledger could not be saved.");
+        },
+      );
+    }, 400);
+    const flush = () => {
+      void saveLedger(snapshot);
+    };
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, [snapshot, ready, allowSave]);
+
+  const result = useMemo(() => search(snapshot, filters, now), [snapshot, filters, now]);
+
+  async function runFetch() {
+    setBusy(true);
+    setRunNote(null);
+    const greenhouseOn = snapshot.connectors.find((item) => item.id === "greenhouse")?.enabled ?? false;
+    const boards = snapshot.boards.filter((board) => board.enabled);
+    if (!greenhouseOn || boards.length === 0) {
+      setNow(new Date().toISOString());
+      setRunNote(
+        greenhouseOn
+          ? "Greenhouse is on and no board slug is saved."
+          : "Greenhouse is off, so this run only refreshes the clock on roles already saved.",
+      );
+      setBusy(false);
+      return;
+    }
+    let next = snapshot;
+    const notes: string[] = [];
+    const fetchedAt = new Date().toISOString();
+    for (const board of boards) {
+      try {
+        const fetched = await fetchGreenhouseBoard(board.token);
+        const imported = importGreenhouse(next, {
+          token: fetched.token,
+          companyName: fetched.companyName,
+          jobs: fetched.jobs,
+          fetchedAt,
+          ids: newId,
+        });
+        next = imported.snapshot;
+        const { result: summary } = imported;
+        notes.push(
+          `${fetched.companyName}: ${summary.fetched} on the board, ${summary.added} new, ${summary.updated} updated, ${summary.missing} no longer listed.`,
+        );
+      } catch (error) {
+        notes.push(`${board.token}: ${error instanceof Error ? error.message : "The fetch failed."}`);
+      }
+    }
+    setSnapshot(next);
+    setNow(fetchedAt);
+    setRunNote(notes.join(" "));
+    setBusy(false);
+  }
+
+  if (!ready) {
+    return <div className="boot">Opening the ledger…</div>;
+  }
+  if (loadError) {
+    return (
+      <div className="boot">
+        <h1>Job IDE</h1>
+        <p>{loadError}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div>
+          <p className="wordmark">Job IDE</p>
+          <p className="where">{where}</p>
+        </div>
+        <p className="counts">
+          {snapshot.requisitions.length} saved
+          {saveError ? <span className="error"> {saveError}</span> : null}
+        </p>
+      </header>
+      <div className="workspace">
+        <ConnectorsColumn
+          snapshot={snapshot}
+          onToggleConnector={(id: ConnectorId, enabled) => setSnapshot((current) => setConnectorEnabled(current, id, enabled))}
+          onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
+          onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
+          onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
+          onAddManual={(input) => {
+            let selected = "";
+            const stamped = new Date().toISOString();
+            setSnapshot((current) => {
+              const added = addManual(current, { ...input, ids: newId, now: stamped });
+              selected = added.requisitionId;
+              return added.snapshot;
+            });
+            setSelectedId(selected);
+            setNow(stamped);
+          }}
+        />
+        <QueryColumn
+          filters={filters}
+          onChange={setFilters}
+          result={result}
+          busy={busy}
+          runNote={runNote}
+          onRun={() => void runFetch()}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+        <DetailColumn
+          snapshot={snapshot}
+          selectedId={selectedId}
+          now={now}
+          onSaveFacts={(input) => setSnapshot((current) => updateRoleFacts(current, input))}
+          onAddLedger={(input) =>
+            setSnapshot((current) =>
+              addLedgerEntry(current, { ...input, ids: newId, now: new Date().toISOString() }),
+            )
+          }
+          onAddStage={(input) => setSnapshot((current) => addStageEvent(current, { ...input, ids: newId }))}
+          onRemove={(id) => {
+            setSnapshot((current) => removeRequisition(current, id));
+            setSelectedId(null);
+          }}
+        />
+      </div>
+    </div>
+  );
+}

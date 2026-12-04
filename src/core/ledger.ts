@@ -1,0 +1,631 @@
+import { daysBetween } from "./dates";
+import type { ParsedGreenhouseJob } from "./greenhouse";
+import { assertBoardToken } from "./greenhouse";
+import { locationKey, nameKey, titleKey } from "./normalize";
+import { buildPlan } from "./plan";
+import type {
+  Channel,
+  Company,
+  ConnectorId,
+  Filters,
+  Freshness,
+  LedgerEntry,
+  Posting,
+  RemotePolicy,
+  ReqStatus,
+  Requisition,
+  SearchHit,
+  SearchResult,
+  Snapshot,
+  Stage,
+  StageEvent,
+  VisaStatus,
+} from "./types";
+import { SNAPSHOT_VERSION } from "./types";
+
+export const STALE_AFTER_DAYS = 45;
+
+export type IdSource = () => string;
+
+const STAGE_STATUS: Record<Stage, ReqStatus> = {
+  applied: "applied",
+  reply: "replied",
+  screen: "interviewing",
+  loop: "interviewing",
+  offer: "offer",
+  rejected: "rejected",
+  ghosted: "ghosted",
+  closed: "closed",
+  withdrawn: "withdrawn",
+};
+
+const REPLY_STAGES = new Set<Stage>(["reply", "screen", "loop", "offer", "rejected"]);
+
+export function emptySnapshot(): Snapshot {
+  return {
+    version: SNAPSHOT_VERSION,
+    companies: [],
+    requisitions: [],
+    postings: [],
+    ledger: [],
+    stages: [],
+    boards: [],
+    connectors: [
+      { id: "manual", enabled: true },
+      { id: "greenhouse", enabled: true },
+      { id: "ashby", enabled: true },
+    ],
+  };
+}
+
+export function parseSnapshot(raw: unknown): Snapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (record.version !== SNAPSHOT_VERSION) return null;
+  for (const key of ["companies", "requisitions", "postings", "ledger", "stages", "boards", "connectors"]) {
+    if (!Array.isArray(record[key])) return null;
+  }
+  const connectors = record.connectors as { id?: unknown; enabled?: unknown }[];
+  const ids = new Set(connectors.map((item) => item.id));
+  if (!ids.has("manual") || !ids.has("greenhouse")) return null;
+  if (connectors.some((item) => typeof item.enabled !== "boolean")) return null;
+  if (!ids.has("ashby")) {
+    connectors.push({ id: "ashby", enabled: true });
+  }
+  return raw as Snapshot;
+}
+
+function cloneSnapshot(snapshot: Snapshot): Snapshot {
+  return structuredClone(snapshot);
+}
+
+function companyIdFor(key: string): string {
+  return `company:${key}`;
+}
+
+function ensureCompany(companies: Company[], displayName: string): Company {
+  const key = nameKey(displayName);
+  if (!key) throw new Error("Company name is required.");
+  const existing = companies.find((company) => company.nameKey === key);
+  if (existing) return existing;
+  const created: Company = { id: companyIdFor(key), name: displayName.trim(), nameKey: key };
+  companies.push(created);
+  return created;
+}
+
+const COMPANY_CONNECTORS = new Set<ConnectorId>(["greenhouse", "ashby"]);
+
+function connectorOn(snapshot: Snapshot, id: ConnectorId): boolean {
+  return snapshot.connectors.find((item) => item.id === id)?.enabled ?? false;
+}
+
+export function setConnectorEnabled(snapshot: Snapshot, id: ConnectorId, enabled: boolean): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const row = next.connectors.find((item) => item.id === id);
+  if (!row) throw new Error("Unknown connector.");
+  row.enabled = enabled;
+  return next;
+}
+
+export function addBoard(snapshot: Snapshot, token: string, companyName = ""): Snapshot {
+  const normalized = assertBoardToken(token);
+  const next = cloneSnapshot(snapshot);
+  const existing = next.boards.find((board) => board.token === normalized);
+  if (existing) {
+    if (companyName.trim()) existing.companyName = companyName.trim();
+    return next;
+  }
+  next.boards.push({
+    token: normalized,
+    companyName: companyName.trim(),
+    enabled: true,
+    lastImportedAt: null,
+  });
+  return next;
+}
+
+export function setBoardEnabled(snapshot: Snapshot, token: string, enabled: boolean): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const board = next.boards.find((item) => item.token === assertBoardToken(token));
+  if (!board) throw new Error("That board is not saved.");
+  board.enabled = enabled;
+  return next;
+}
+
+export function removeBoard(snapshot: Snapshot, token: string): Snapshot {
+  const normalized = assertBoardToken(token);
+  const next = cloneSnapshot(snapshot);
+  next.boards = next.boards.filter((board) => board.token !== normalized);
+  return next;
+}
+
+function postingFields(job: ParsedGreenhouseJob, fetchedAt: string, token: string, postingId: string, requisitionId: string): Posting {
+  return {
+    id: postingId,
+    requisitionId,
+    connectorId: "greenhouse",
+    externalId: job.externalId,
+    boardToken: token,
+    sourceReqId: job.sourceReqId,
+    url: job.url,
+    title: job.title,
+    location: job.location,
+    department: job.department,
+    remote: job.remote,
+    postedAt: job.postedAt,
+    updatedAt: job.updatedAt,
+    stillListed: true,
+    lastFetchedAt: fetchedAt,
+  };
+}
+
+function applyPostingToRole(role: Requisition, posting: Posting): void {
+  role.title = posting.title;
+  role.titleKey = titleKey(posting.title);
+  role.location = posting.location;
+  role.remote = posting.remote;
+  if (posting.department) role.department = posting.department;
+  if (posting.url) role.canonicalUrl = posting.url;
+  role.lastSeenAt = posting.lastFetchedAt;
+}
+
+function preferCompanyBoard(role: Requisition, postings: Posting[]): void {
+  const board = postings.filter((posting) => posting.requisitionId === role.id && posting.connectorId === "greenhouse");
+  const live = board.filter((posting) => posting.stillListed);
+  const pool = live.length > 0 ? live : board;
+  if (pool.length === 0) return;
+  const best = [...pool].sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""))[0];
+  applyPostingToRole(role, best);
+}
+
+function findRoleBySourceReq(requisitions: Requisition[], postings: Posting[], companyId: string, sourceReqId: string): Requisition | null {
+  const hit = postings.find((posting) => {
+    if (posting.connectorId !== "greenhouse" || posting.sourceReqId !== sourceReqId) return false;
+    const role = requisitions.find((item) => item.id === posting.requisitionId);
+    return role?.companyId === companyId;
+  });
+  if (!hit) return null;
+  return requisitions.find((item) => item.id === hit.requisitionId) ?? null;
+}
+
+function findManualOnlyRole(
+  requisitions: Requisition[],
+  postings: Posting[],
+  companyId: string,
+  title: string,
+  location: string,
+): Requisition | null {
+  const wantedTitle = titleKey(title);
+  const wantedLocation = locationKey(location);
+  const hits = requisitions.filter((role) => {
+    if (role.companyId !== companyId || role.titleKey !== wantedTitle) return false;
+    if (locationKey(role.location) !== wantedLocation) return false;
+    const own = postings.filter((posting) => posting.requisitionId === role.id);
+    return own.length > 0 && own.every((posting) => posting.connectorId === "manual");
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+function findUniqueBoardRole(
+  requisitions: Requisition[],
+  postings: Posting[],
+  companyId: string,
+  title: string,
+  location: string,
+): Requisition | null {
+  const wantedTitle = titleKey(title);
+  const wantedLocation = locationKey(location);
+  const hits = requisitions.filter((role) => {
+    if (role.companyId !== companyId || role.titleKey !== wantedTitle) return false;
+    if (locationKey(role.location) !== wantedLocation) return false;
+    return postings.some((posting) => posting.requisitionId === role.id && posting.connectorId === "greenhouse");
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+export interface ImportInput {
+  token: string;
+  companyName: string;
+  jobs: ParsedGreenhouseJob[];
+  fetchedAt: string;
+  ids: IdSource;
+}
+
+export interface ImportResult {
+  token: string;
+  fetched: number;
+  added: number;
+  updated: number;
+  missing: number;
+}
+
+export function importGreenhouse(snapshot: Snapshot, input: ImportInput): { snapshot: Snapshot; result: ImportResult } {
+  const token = assertBoardToken(input.token);
+  const next = cloneSnapshot(snapshot);
+  const company = ensureCompany(next.companies, input.companyName || input.jobs.find((job) => job.companyName)?.companyName || token);
+  let added = 0;
+  let updated = 0;
+  const seen = new Set<string>();
+
+  for (const job of input.jobs) {
+    seen.add(job.externalId);
+    const existing = next.postings.find(
+      (posting) => posting.connectorId === "greenhouse" && posting.externalId === job.externalId,
+    );
+    if (existing) {
+      const refreshed = postingFields(job, input.fetchedAt, token, existing.id, existing.requisitionId);
+      const index = next.postings.findIndex((posting) => posting.id === existing.id);
+      next.postings[index] = refreshed;
+      const role = next.requisitions.find((item) => item.id === existing.requisitionId);
+      if (role) {
+        role.lastSeenAt = input.fetchedAt;
+        if (role.companyId !== company.id) role.companyId = company.id;
+      }
+      updated += 1;
+      continue;
+    }
+
+    let role =
+      (job.sourceReqId ? findRoleBySourceReq(next.requisitions, next.postings, company.id, job.sourceReqId) : null) ??
+      findManualOnlyRole(next.requisitions, next.postings, company.id, job.title, job.location);
+
+    if (!role) {
+      role = {
+        id: input.ids(),
+        companyId: company.id,
+        title: job.title,
+        titleKey: titleKey(job.title),
+        status: "open",
+        location: job.location,
+        remote: job.remote,
+        department: job.department,
+        compMin: null,
+        compText: "",
+        visa: "unknown",
+        canonicalUrl: job.url,
+        notes: "",
+        firstSeenAt: input.fetchedAt,
+        lastSeenAt: input.fetchedAt,
+      };
+      next.requisitions.push(role);
+    } else {
+      role.lastSeenAt = input.fetchedAt;
+    }
+
+    next.postings.push(postingFields(job, input.fetchedAt, token, input.ids(), role.id));
+    added += 1;
+  }
+
+  let missing = 0;
+  for (const posting of next.postings) {
+    if (posting.connectorId !== "greenhouse" || posting.boardToken !== token) continue;
+    if (seen.has(posting.externalId)) continue;
+    if (posting.stillListed) missing += 1;
+    posting.stillListed = false;
+    posting.lastFetchedAt = input.fetchedAt;
+  }
+
+  for (const role of next.requisitions) {
+    if (role.companyId !== company.id) continue;
+    preferCompanyBoard(role, next.postings);
+  }
+
+  const board = next.boards.find((item) => item.token === token);
+  if (board) {
+    board.companyName = company.name;
+    board.lastImportedAt = input.fetchedAt;
+  } else {
+    next.boards.push({
+      token,
+      companyName: company.name,
+      enabled: true,
+      lastImportedAt: input.fetchedAt,
+    });
+  }
+
+  return {
+    snapshot: next,
+    result: { token, fetched: input.jobs.length, added, updated, missing },
+  };
+}
+
+export interface ManualInput {
+  company: string;
+  title: string;
+  url: string;
+  location: string;
+  department: string;
+  remote: RemotePolicy;
+  postedAt: string | null;
+  compMin: number | null;
+  compText: string;
+  visa: VisaStatus;
+  notes: string;
+  ids: IdSource;
+  now: string;
+}
+
+export function addManual(snapshot: Snapshot, input: ManualInput): { snapshot: Snapshot; requisitionId: string } {
+  const companyName = input.company.trim();
+  const title = input.title.trim();
+  if (!companyName || !title) throw new Error("Company and title are required.");
+  const next = cloneSnapshot(snapshot);
+  const company = ensureCompany(next.companies, companyName);
+  const existing = findUniqueBoardRole(next.requisitions, next.postings, company.id, title, input.location);
+  let role = existing;
+  if (!role) {
+    role = {
+      id: input.ids(),
+      companyId: company.id,
+      title,
+      titleKey: titleKey(title),
+      status: "open",
+      location: input.location.trim(),
+      remote: input.remote,
+      department: input.department.trim(),
+      compMin: input.compMin,
+      compText: input.compText.trim(),
+      visa: input.visa,
+      canonicalUrl: input.url.trim(),
+      notes: input.notes.trim(),
+      firstSeenAt: input.now,
+      lastSeenAt: input.now,
+    };
+    next.requisitions.push(role);
+  } else {
+    if (role.compMin == null && input.compMin != null) role.compMin = input.compMin;
+    if (!role.compText && input.compText.trim()) role.compText = input.compText.trim();
+    if (role.visa === "unknown" && input.visa !== "unknown") role.visa = input.visa;
+    if (!role.department && input.department.trim()) role.department = input.department.trim();
+    if (!role.notes && input.notes.trim()) role.notes = input.notes.trim();
+    role.lastSeenAt = input.now;
+  }
+
+  const postingId = input.ids();
+  next.postings.push({
+    id: postingId,
+    requisitionId: role.id,
+    connectorId: "manual",
+    externalId: postingId,
+    boardToken: null,
+    sourceReqId: null,
+    url: input.url.trim(),
+    title,
+    location: input.location.trim(),
+    department: input.department.trim(),
+    remote: input.remote,
+    postedAt: input.postedAt,
+    updatedAt: null,
+    stillListed: true,
+    lastFetchedAt: input.now,
+  });
+
+  if (existing) preferCompanyBoard(role, next.postings);
+  return { snapshot: next, requisitionId: role.id };
+}
+
+export interface RoleFactsInput {
+  requisitionId: string;
+  compMin: number | null;
+  compText: string;
+  visa: VisaStatus;
+  department: string;
+  notes: string;
+}
+
+export function updateRoleFacts(snapshot: Snapshot, input: RoleFactsInput): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  role.compMin = input.compMin;
+  role.compText = input.compText.trim();
+  role.visa = input.visa;
+  role.department = input.department.trim();
+  role.notes = input.notes.trim();
+  return next;
+}
+
+export interface LedgerInput {
+  requisitionId: string;
+  appliedAt: string;
+  channel: Channel;
+  resumeVersion: string;
+  answersNote: string;
+  ids: IdSource;
+  now: string;
+}
+
+export function addLedgerEntry(snapshot: Snapshot, input: LedgerInput): Snapshot {
+  const resumeVersion = input.resumeVersion.trim();
+  if (!resumeVersion) throw new Error("Name the resume version you sent.");
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  const entry: LedgerEntry = {
+    id: input.ids(),
+    requisitionId: role.id,
+    appliedAt: input.appliedAt,
+    channel: input.channel,
+    resumeVersion,
+    answersNote: input.answersNote.trim(),
+    createdAt: input.now,
+  };
+  next.ledger.push(entry);
+  if (role.status === "open") role.status = "applied";
+  return next;
+}
+
+export interface StageInput {
+  requisitionId: string;
+  stage: Stage;
+  happenedAt: string;
+  note: string;
+  ids: IdSource;
+}
+
+export function addStageEvent(snapshot: Snapshot, input: StageInput): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  const event: StageEvent = {
+    id: input.ids(),
+    requisitionId: role.id,
+    stage: input.stage,
+    happenedAt: input.happenedAt,
+    note: input.note.trim(),
+  };
+  next.stages.push(event);
+  role.status = statusFromStages(next.stages.filter((item) => item.requisitionId === role.id));
+  return next;
+}
+
+function statusFromStages(events: StageEvent[]): ReqStatus {
+  const ordered = [...events].sort((a, b) => {
+    const byTime = a.happenedAt.localeCompare(b.happenedAt);
+    if (byTime !== 0) return byTime;
+    return a.id.localeCompare(b.id);
+  });
+  const latest = ordered[ordered.length - 1];
+  return latest ? STAGE_STATUS[latest.stage] : "open";
+}
+
+export function removeRequisition(snapshot: Snapshot, requisitionId: string): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === requisitionId);
+  if (!role) return next;
+  next.requisitions = next.requisitions.filter((item) => item.id !== requisitionId);
+  next.postings = next.postings.filter((item) => item.requisitionId !== requisitionId);
+  next.ledger = next.ledger.filter((item) => item.requisitionId !== requisitionId);
+  next.stages = next.stages.filter((item) => item.requisitionId !== requisitionId);
+  const companyStillUsed = next.requisitions.some((item) => item.companyId === role.companyId);
+  if (!companyStillUsed) next.companies = next.companies.filter((item) => item.id !== role.companyId);
+  return next;
+}
+
+export function freshnessFor(postings: Posting[], nowIso: string): Freshness {
+  const board = postings.filter((posting) => COMPANY_CONNECTORS.has(posting.connectorId));
+  if (board.length === 0) return "manual";
+  const live = board.filter((posting) => posting.stillListed);
+  if (live.length === 0) return "unlisted";
+  const ages = live.map((posting) => (posting.postedAt ? daysBetween(posting.postedAt, nowIso) : null));
+  const known = ages.filter((age): age is number => age != null);
+  if (known.length === 0) return "listed";
+  if (known.some((age) => age <= STALE_AFTER_DAYS)) return "listed";
+  return "aging";
+}
+
+export function fieldSourceFor(postings: Posting[]): "Company board" | "Manual" {
+  const liveBoard = postings.some((posting) => COMPANY_CONNECTORS.has(posting.connectorId) && posting.stillListed);
+  if (liveBoard) return "Company board";
+  const anyBoard = postings.some((posting) => COMPANY_CONNECTORS.has(posting.connectorId));
+  return anyBoard ? "Company board" : "Manual";
+}
+
+function visiblePostings(snapshot: Snapshot, requisitionId: string): Posting[] {
+  return snapshot.postings.filter((posting) => {
+    if (posting.requisitionId !== requisitionId) return false;
+    return connectorOn(snapshot, posting.connectorId);
+  });
+}
+
+function publishDate(postings: Posting[]): string | null {
+  const board = postings.filter((posting) => COMPANY_CONNECTORS.has(posting.connectorId) && posting.postedAt);
+  const pool = board.length > 0 ? board : postings.filter((posting) => posting.postedAt);
+  if (pool.length === 0) return null;
+  return [...pool].sort((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? ""))[0].postedAt;
+}
+
+interface MatchFlags {
+  compUnverified: boolean;
+  visaUnverified: boolean;
+}
+
+function matches(role: Requisition, postings: Posting[], filters: Filters, nowIso: string): MatchFlags | null {
+  const title = filters.title.trim().toLowerCase();
+  if (title && !role.title.toLowerCase().includes(title)) return null;
+  const location = filters.location.trim().toLowerCase();
+  if (location && !role.location.toLowerCase().includes(location)) return null;
+  if (filters.department.trim() && nameKey(role.department) !== nameKey(filters.department)) return null;
+  if (filters.remote !== "any" && role.remote !== filters.remote) return null;
+  if (filters.postedWithinDays != null && filters.postedWithinDays > 0) {
+    const postedAt = publishDate(postings);
+    const age = postedAt ? daysBetween(postedAt, nowIso) : null;
+    if (age == null || age > filters.postedWithinDays) return null;
+  }
+
+  let compUnverified = false;
+  if (filters.compFloor != null && filters.compFloor > 0) {
+    if (role.compMin == null) {
+      const hasBoard = postings.some((posting) => COMPANY_CONNECTORS.has(posting.connectorId));
+      if (!hasBoard) return null;
+      compUnverified = true;
+    } else if (role.compMin < filters.compFloor) {
+      return null;
+    }
+  }
+
+  let visaUnverified = false;
+  if (filters.visa !== "any") {
+    if (role.visa === "unknown") {
+      const hasBoard = postings.some((posting) => COMPANY_CONNECTORS.has(posting.connectorId));
+      if (!hasBoard) return null;
+      visaUnverified = true;
+    } else if (role.visa !== filters.visa) {
+      return null;
+    }
+  }
+
+  return { compUnverified, visaUnverified };
+}
+
+const FRESHNESS_RANK: Record<Freshness, number> = {
+  listed: 0,
+  aging: 1,
+  manual: 2,
+  unlisted: 3,
+};
+
+export function search(snapshot: Snapshot, filters: Filters, nowIso: string): SearchResult {
+  const hits: SearchHit[] = [];
+  let hiddenBecauseDisabled = 0;
+
+  for (const role of snapshot.requisitions) {
+    const own = snapshot.postings.filter((posting) => posting.requisitionId === role.id);
+    const visible = visiblePostings(snapshot, role.id);
+    const flags = matches(role, own, filters, nowIso);
+    if (!flags) continue;
+    if (visible.length === 0) {
+      hiddenBecauseDisabled += 1;
+      continue;
+    }
+    const company = snapshot.companies.find((item) => item.id === role.companyId);
+    if (!company) continue;
+    hits.push({
+      requisition: role,
+      company,
+      postings: visible,
+      freshness: freshnessFor(visible, nowIso),
+      fieldSource: fieldSourceFor(visible),
+      compUnverified: flags.compUnverified,
+      visaUnverified: flags.visaUnverified,
+    });
+  }
+
+  hits.sort((a, b) => {
+    const byFresh = FRESHNESS_RANK[a.freshness] - FRESHNESS_RANK[b.freshness];
+    if (byFresh !== 0) return byFresh;
+    const byCompany = a.company.name.localeCompare(b.company.name);
+    if (byCompany !== 0) return byCompany;
+    return a.requisition.title.localeCompare(b.requisition.title);
+  });
+
+  return {
+    plan: buildPlan(filters, snapshot.connectors, snapshot.boards.filter((board) => board.enabled).length),
+    hits,
+    hiddenBecauseDisabled,
+  };
+}
+
+export function replied(stages: StageEvent[]): boolean {
+  return stages.some((event) => REPLY_STAGES.has(event.stage));
+}

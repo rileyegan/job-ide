@@ -1,0 +1,35 @@
+{
+  "name": "job-ide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local desktop ledger for job requisitions.",
+  "author": "Riley Egan",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "dev:desktop": "concurrently -k -n web,app \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && JOB_IDE_DEV_SERVER=http://127.0.0.1:5173 electron .\"",
+    "build:web": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "pack:dmg": "vite build && electron-builder --mac dmg"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2",
+    "wait-on": "^9.5.1"
+  }
+}

@@ -1,0 +1,8 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("jobIdeHost", {
+  kind: "electron",
+  load: () => ipcRenderer.invoke("ledger:load"),
+  save: (snapshot) => ipcRenderer.invoke("ledger:save", snapshot),
+  path: () => ipcRenderer.invoke("ledger:path"),
+});

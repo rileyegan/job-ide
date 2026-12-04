@@ -1,0 +1,14 @@
+node_modules/
+dist/
+release/
+*.log
+ledger.json
+ledger.json.tmp
+catalog/jobs.sqlite
+catalog/jobs.sqlite-journal
+__pycache__/
+*.pyc
+.DS_Store
+__pycache__/
+*.pyc
+.DS_Store
