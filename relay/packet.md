@@ -1,0 +1,255 @@
+---
+plan_set: job-ide-journey-interest-ollama-matching
+order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
+current_step: P1.1
+status: ready
+feature_branch: ""
+last_completed: ""
+---
+
+# Job IDE relay packet
+
+## Agent rules (every session)
+
+1. Read this whole packet. Keep every step and every execute prompt in the repo and in any spawn prompt you build.
+2. Execute **only** the step named in `current_step`. Do not implement later steps. Do not re-open completed steps unless a check on the current step forces a tiny fix in an earlier file.
+3. When the current step’s checks all pass: update this file (`status` on the step, Evidence, `last_completed`, advance `current_step` to the next id in `order`, set packet `status: in_progress` or `complete`), commit, push, then spawn the next session using `spawn-template.md` **unless** you just finished the last step.
+4. If any check fails: record Evidence, leave `current_step` as-is, commit/push if useful, **do not spawn**.
+5. Never commit `private/`, statements, or secrets. Prefer draft PRs on the feature branch; update the existing PR rather than opening duplicates.
+6. Future steps below are **stored context only**. Their execute prompts are for the session that owns that step id.
+
+## Plan map
+
+| Plan | Intent |
+| --- | --- |
+| 1 | Journey shape: splash → triage → interest resolution (no art) |
+| 2 | Interest submissions + apply submissions |
+| 4 | Local Ollama resume↔posting analysis (specialize stack, not gagoo app) |
+| 3 | Record decisions for better matching |
+
+---
+
+## Plan 1 — Journey shape
+
+### P1.1 — Boot splash shell
+
+- **Status:** pending
+- **Execute prompt:** In this repo, add a boot shell while the ledger loads: app name, loading state, and last-session counts when a snapshot already exists (roles, and placeholders for interested/applied if those fields are not wired yet). On `loadError`, stay on the splash with the error. Do not add interest storage yet. Keep persistence behavior.
+- **Checks:**
+  - [ ] `npm test` in this repo passes
+  - [ ] `npm run typecheck` in this repo passes
+  - [ ] Splash (or equivalent gate) is visible before `ready` in the UI code path
+- **Evidence:** _(empty until run)_
+
+### P1.2 — Primary path after boot
+
+- **Status:** pending
+- **Execute prompt:** After ready, land on the discovery path (Query → results → Detail). Treat Connectors as setup, not the default home. Adjust copy so the first job of the session is filter/fetch/triage, not connector admin.
+- **Checks:**
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+  - [ ] README notes the post-boot primary path in one short paragraph
+- **Evidence:** _(empty until run)_
+
+### P1.3 — Role resolution end state (UI)
+
+- **Status:** pending
+- **Execute prompt:** On role detail, add explicit resolution actions: Interested / Not for me / Maybe later. These may be UI stubs that set local/component state if Plan 2 storage is not present yet, but the user must be able to resolve a card without opening the apply form. Empty-detail copy should say decide interest first.
+- **Checks:**
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+  - [ ] Detail UI exposes the three resolution actions in source
+- **Evidence:** _(empty until run)_
+
+### P1.4 — Journey statuses in the model
+
+- **Status:** pending
+- **Execute prompt:** Extend requisition status (or an adjacent field) for `interested`, `passed`, and `parked` (Maybe later) without breaking existing `open` → `applied` → … stages. Wire the P1.3 actions to these statuses. Applied remains a later step.
+- **Checks:**
+  - [ ] Unit tests cover status transitions for the three journey outcomes
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+  - [ ] Old `ledger.json` / snapshot v1 still parses or a documented migrate path exists
+- **Evidence:** _(empty until run)_
+
+### P1.5 — Home summary strip
+
+- **Status:** pending
+- **Execute prompt:** Add a summary strip: counts for new/undecided, interested, passed/parked, applied. Discovery loop is “done” when undecided is empty or only parked remain (document that rule in the UI or README).
+- **Checks:**
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+  - [ ] Counts are derived from snapshot data in code (not hard-coded)
+- **Evidence:** _(empty until run)_
+
+---
+
+## Plan 2 — Interest and apply submissions
+
+### P2.1 — Interest event store
+
+- **Status:** pending
+- **Execute prompt:** Add durable interest events on the snapshot (`interests[]` or equivalent): `requisitionId`, `decidedAt`, `decision` (`interested` \| `passed` \| `parked`), optional note, optional resume version. Migrate/parse so older ledgers load. One current decision per role (overwrite or history—pick one and test it).
+- **Checks:**
+  - [ ] Unit tests for write/overwrite (or history) and parse of old snapshots
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P2.2 — Wire interest UI to store
+
+- **Status:** pending
+- **Execute prompt:** Connect P1.3 actions to P2.1 persistence and status updates. Interest must work with no apply ledger row.
+- **Checks:**
+  - [ ] Test or code path shows interest without ledger apply entry
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P2.3 — Apply submission remains manual
+
+- **Status:** pending
+- **Execute prompt:** Keep apply as explicit ledger + `applied` stage (existing forms). Document that ATS APIs are not used. Optional: prefer enabling apply after interest, but do not require it. Clarify idempotency: interest one-current; apply may allow multiple entries if already true.
+- **Checks:**
+  - [ ] README states apply is self-reported / no ATS detect
+  - [ ] `npm test` passes
+  - [ ] Existing apply ledger tests still pass
+- **Evidence:** _(empty until run)_
+
+### P2.4 — Plan 2 docs and freeze
+
+- **Status:** pending
+- **Execute prompt:** Update `README.md` for interest vs apply. Ensure snapshot versioning notes are accurate. No Ollama work in this step.
+- **Checks:**
+  - [ ] README distinguishes interest and apply
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+---
+
+## Plan 4 — Local Ollama analysis
+
+### P4.1 — Machine contract and health check
+
+- **Status:** pending
+- **Execute prompt:** Document Ollama setup (serve + model pull, aligned with gagoo defaults such as `qwen2.5:7b`). Add an in-app or host health check against `127.0.0.1:11434`. If down, show setup copy; do not block the rest of Job IDE.
+- **Checks:**
+  - [ ] README documents install/verify
+  - [ ] Health-check code exists and fails soft
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P4.2 — Specialize without importing gagoo
+
+- **Status:** pending
+- **Execute prompt:** Add prompt files under this repo (e.g. `prompts/job-match.md`). Optionally add a `Modelfile` (`FROM` base tag + SYSTEM) and document `ollama create job-match`. Do **not** vendor gagoo Python sources.
+- **Checks:**
+  - [ ] Prompt file exists and states JSON-only advisory output
+  - [ ] No gagoo app sources copied into this repo
+  - [ ] README names the model/prompt approach
+- **Evidence:** _(empty until run)_
+
+### P4.3 — Host Ollama client
+
+- **Status:** pending
+- **Execute prompt:** Implement a TypeScript Ollama chat client (POST `/api/chat`, non-stream, timeout, clear errors) from Electron main or an equivalent host boundary—not an open renderer egress design. Wire a single analyze call path.
+- **Checks:**
+  - [ ] Client unit tests with mocked HTTP
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P4.4 — Fixed analysis schema
+
+- **Status:** pending
+- **Execute prompt:** Enforce structured JSON: must-haves (met/unmet + quote), gaps, stretch (bool + sentence), summary (≤3 sentences), confidence. Do not invent pay/visa when unchecked. Parse with one repair retry; on failure show error, write no fake score.
+- **Checks:**
+  - [ ] Parser tests for valid, invalid, and repair paths
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P4.5 — Analyze match UI
+
+- **Status:** pending
+- **Execute prompt:** Role detail: **Analyze match** control. Show advisory panel. Never auto-set interest or apply. Optionally store last analysis on the requisition with model name + timestamp.
+- **Checks:**
+  - [ ] UI does not call interest/apply setters from analyze success
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P4.6 — Resume source config
+
+- **Status:** pending
+- **Execute prompt:** Configurable path/version string for the active resume used in analyze. Record that version with the analysis payload.
+- **Checks:**
+  - [ ] Config/default path documented
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P4.7 — Plan 4 privacy and CI boundary
+
+- **Status:** pending
+- **Execute prompt:** Default CI stays offline (fixtures only). Optional live smoke documented like gagoo’s ollama mark. Analysis caches stay under Application Support (or equivalent), not committed. State gagoo remains a separate agent; Job IDE talks to Ollama directly.
+- **Checks:**
+  - [ ] Default `npm test` does not require Ollama
+  - [ ] README privacy + gagoo boundary sentences exist
+  - [ ] `npm test` passes
+- **Evidence:** _(empty until run)_
+
+---
+
+## Plan 3 — Record for better matching
+
+### P3.1 — Feature snapshot at decision time
+
+- **Status:** pending
+- **Execute prompt:** When interest/apply/pass is recorded, freeze features: title, company, location, remote, department, pay fields, freshness, connectors, active filters, resume version, and last analysis id if any.
+- **Checks:**
+  - [ ] Unit test asserts frozen fields on decision
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+- **Evidence:** _(empty until run)_
+
+### P3.2 — Label set
+
+- **Status:** pending
+- **Execute prompt:** Labels: `passed`, `interested`, `applied`, plus later stage outcomes as delayed labels. Document mapping in README.
+- **Checks:**
+  - [ ] Label enum/docs match implementation
+  - [ ] `npm test` passes
+- **Evidence:** _(empty until run)_
+
+### P3.3 — Local export
+
+- **Status:** pending
+- **Execute prompt:** Export JSONL or CSV of decisions to a local app-data path (or explicit export action). On-machine only; no cloud train upload.
+- **Checks:**
+  - [ ] Export produces at least one fixture-tested row shape
+  - [ ] `npm test` passes
+  - [ ] README says local-only
+- **Evidence:** _(empty until run)_
+
+### P3.4 — Ranking gates
+
+- **Status:** pending
+- **Execute prompt:** Keep/extend “enough to rank” gates (e.g. applied ≥ 25; separate floor for interest-only). Do not re-rank or hide roles in-app until gates pass and a consumer exists.
+- **Checks:**
+  - [ ] Gate logic unit-tested
+  - [ ] UI or outcomes copy still refuses ranking when under floor
+  - [ ] `npm test` passes
+- **Evidence:** _(empty until run)_
+
+### P3.5 — Consumer stub and closeout
+
+- **Status:** pending
+- **Execute prompt:** Add README section: recording only until N labels; future offline ranker / `jobdesk match` reweight is out of band. Mark packet `status: complete` when checks pass. Do **not** spawn another agent.
+- **Checks:**
+  - [ ] README consumer section present
+  - [ ] `npm test` passes
+  - [ ] `npm run typecheck` passes
+  - [ ] Packet frontmatter `status: complete` and `current_step` left on `P3.5` or set `current_step: DONE`
+- **Evidence:** _(empty until run)_
