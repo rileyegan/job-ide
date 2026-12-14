@@ -150,8 +150,13 @@ def choose_careers_link(page_url: str, html: str) -> str | None:
 
 def fetch(url: str, agent: str, method: str = "GET", data: bytes | None = None) -> tuple[int, str, str]:
     """Return status, final URL, and a capped body. Raises on network failure."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"not an http(s) address: {url}")
     headers = {"User-Agent": agent, "Accept": "text/html,application/json,application/xml,*/*"}
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    # Scheme checked above; callers pass company website and career page URLs.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=20) as response:
         body = response.read(400_000).decode("utf-8", "replace")
         return response.status, response.geturl(), body

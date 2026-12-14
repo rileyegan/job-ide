@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sqlite3
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -42,8 +43,13 @@ def agent() -> str:
 
 
 def fetch_json(url: str, ua: str):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "error", None
     request = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "application/json"})
     try:
+        # Scheme checked above; callers pass fixed API hosts from this test script.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=20) as response:
             body = response.read()
             return response.status, json.loads(body.decode("utf-8", "replace"))

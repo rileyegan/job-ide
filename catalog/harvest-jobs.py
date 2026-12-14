@@ -38,6 +38,8 @@ import sys
 import time
 import urllib.parse
 import uuid
+# Personio replies are refused when they declare a DOCTYPE or ENTITY (see read_personio).
+# nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -387,6 +389,9 @@ def read_personio(gate, token: str, cursor: int, max_pages: int) -> ReadResult:
     if not reply.ok:
         return _fail(reply)
     try:
+        head = reply.body[:4096].lstrip().upper()
+        if "<!DOCTYPE" in head or "<!ENTITY" in head:
+            return ReadResult("not_a_list")
         root = ET.fromstring(reply.body)
     except ET.ParseError:
         return ReadResult("not_a_list")
@@ -835,8 +840,13 @@ def discover_one(gate, company: dict, verify_pages: int) -> dict:
         for system, token in fingerprint(url + "\n" + text):
             if (system, token) not in [(s, t) for s, t, _ in pairs]:
                 pairs.append((system, token, url))
-    home_host = urllib.parse.urlparse(home.url).netloc.lower().removeprefix("www.")
-    if home_host == "apple.com" and any("jobs.apple.com" in url + text for url, text in pages):
+    home_host = urllib.parse.urlparse(home.url).hostname or ""
+    home_host = home_host.lower().removeprefix("www.")
+    if home_host == "apple.com" and any(
+        (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.") == "jobs.apple.com"
+        or "jobs.apple.com" in text
+        for url, text in pages
+    ):
         pairs.append(("Apple", "postLocation-USA", "https://jobs.apple.com/"))
     known_rows: dict[tuple[str, str], list[dict]] = {}
     if not pairs:
@@ -923,7 +933,9 @@ def save_discovery(connection: sqlite3.Connection, result: dict) -> None:
 def candidate_companies(connection: sqlite3.Connection, limit: int, recheck_days: int, source: str | None,
                         retry: list[str] | None = None) -> list[dict]:
     if retry:
+        # Every outcome value is bound through a ? placeholder. marks is only "?," repeats.
         marks = ",".join("?" for _ in retry)
+        # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
         return [dict(row) for row in connection.execute(
             f"""
             SELECT s.company_id, s.name, s.website, s.source
