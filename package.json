@@ -31,5 +31,10 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "minimatch@9": "^11.0.8",
+    "minimatch@10": "^11.0.8"
   }
 }
