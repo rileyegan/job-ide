@@ -13,6 +13,7 @@ import {
   parseHimalayasPage,
   parseLeverBoard,
   parseLeverJob,
+  parseJobicyJob,
   parseRemoteOkFeed,
   parseRemoteOkJob,
   searchBoards,
@@ -37,6 +38,7 @@ function posting(overrides: Partial<NormalizedPosting> = {}): NormalizedPosting 
     url: "https://jobs.ashbyhq.com/notion/one",
     postedAt: "2026-11-01T00:00:00.000Z",
     compMin: null,
+    compCurrency: "USD",
     ...overrides,
   };
 }
@@ -226,6 +228,40 @@ describe("board aggregate experiment", () => {
     const greenhouseOff = searchBoards(postings, filters({ title: "analyst" }), new Set(["himalayas"]));
     expect(greenhouseOff.roles.map((role) => role.company)).toEqual(["Notion"]);
     expect(greenhouseOff.hidden).toBe(1);
+  });
+
+  it("keeps a Jobicy peso salary out of the dollar floor", () => {
+    const job = parseJobicyJob({
+      id: 168820,
+      url: "https://jobicy.com/jobs/168820-lead-strategic-engagement-manager-mexico",
+      jobTitle: "Lead Strategic Engagement Manager, Mexico",
+      companyName: "Duolingo",
+      jobGeo: "Mexico",
+      salaryMin: 2034614,
+      salaryMax: 3051921,
+      salaryCurrency: "MXN",
+      salaryPeriod: "yearly",
+    });
+    expect(job).toMatchObject({
+      source: "jobicy",
+      company: "Duolingo",
+      location: "Mexico",
+      compMin: 2034614,
+      compCurrency: "MXN",
+    });
+    const pesos = searchBoards([job!], filters({ compFloor: 160000 }), new Set([...ALL, "jobicy"]));
+    expect(pesos.roles).toHaveLength(1);
+    expect(pesos.roles[0].compCurrency).toBe("MXN");
+    const dollars = parseJobicyJob({
+      id: 1,
+      jobTitle: "Partnerships Manager",
+      companyName: "Example",
+      salaryMin: 90000,
+      salaryCurrency: "USD",
+      salaryPeriod: "yearly",
+    });
+    const under = searchBoards([dollars!], filters({ compFloor: 160000 }), new Set([...ALL, "jobicy"]));
+    expect(under.roles).toHaveLength(0);
   });
 
   it("drops a pay floor on Greenhouse and applies it on Remote OK", () => {
