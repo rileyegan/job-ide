@@ -38,6 +38,8 @@ import sys
 import time
 import urllib.parse
 import uuid
+# Personio replies are refused when they declare a DOCTYPE or ENTITY (see read_personio).
+# nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -387,6 +389,9 @@ def read_personio(gate, token: str, cursor: int, max_pages: int) -> ReadResult:
     if not reply.ok:
         return _fail(reply)
     try:
+        head = reply.body[:4096].lstrip().upper()
+        if "<!DOCTYPE" in head or "<!ENTITY" in head:
+            return ReadResult("not_a_list")
         root = ET.fromstring(reply.body)
     except ET.ParseError:
         return ReadResult("not_a_list")
@@ -792,6 +797,26 @@ READERS["Site job links"] = read_site_links
 # Discovery
 # ---------------------------------------------------------------------------
 
+_HTTP_URL = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+
+
+def hostname_of(url: str) -> str:
+    """Lowercase host with a leading www. removed. Empty when the URL has no host."""
+    return (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.")
+
+
+def text_links_host(text: str, expected: str) -> bool:
+    """True when page text contains an http(s) URL whose host is exactly expected.
+
+    A lookalike such as notjobs.apple.com or jobs.apple.com.evil.com does not count.
+    A bare mention of the host, with no URL, does not count either.
+    """
+    for match in _HTTP_URL.findall(text or ""):
+        if hostname_of(match) == expected:
+            return True
+    return False
+
+
 def discover_one(gate, company: dict, verify_pages: int) -> dict:
     """At most three page requests on the company's own site, then one check per system."""
     start = gate.used
@@ -835,8 +860,11 @@ def discover_one(gate, company: dict, verify_pages: int) -> dict:
         for system, token in fingerprint(url + "\n" + text):
             if (system, token) not in [(s, t) for s, t, _ in pairs]:
                 pairs.append((system, token, url))
-    home_host = urllib.parse.urlparse(home.url).netloc.lower().removeprefix("www.")
-    if home_host == "apple.com" and any("jobs.apple.com" in url + text for url, text in pages):
+    home_host = hostname_of(home.url)
+    if home_host == "apple.com" and any(
+        hostname_of(url) == "jobs.apple.com" or text_links_host(text, "jobs.apple.com")
+        for url, text in pages
+    ):
         pairs.append(("Apple", "postLocation-USA", "https://jobs.apple.com/"))
     known_rows: dict[tuple[str, str], list[dict]] = {}
     if not pairs:
@@ -923,7 +951,9 @@ def save_discovery(connection: sqlite3.Connection, result: dict) -> None:
 def candidate_companies(connection: sqlite3.Connection, limit: int, recheck_days: int, source: str | None,
                         retry: list[str] | None = None) -> list[dict]:
     if retry:
+        # Every outcome value is bound through a ? placeholder. marks is only "?," repeats.
         marks = ",".join("?" for _ in retry)
+        # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
         return [dict(row) for row in connection.execute(
             f"""
             SELECT s.company_id, s.name, s.website, s.source
@@ -1260,6 +1290,10 @@ def self_check() -> None:
     assert parse_board_url("Workday", "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs") == \
         "nvidia.wd5.myworkdayjobs.com|nvidia|NVIDIAExternalCareerSite"
     assert parse_board_url("Greenhouse", "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=false") == "gitlab"
+    assert hostname_of("https://www.Jobs.Apple.com/en-us/search") == "jobs.apple.com"
+    assert text_links_host('<a href="https://jobs.apple.com/en-us">Jobs</a>', "jobs.apple.com")
+    assert not text_links_host("https://notjobs.apple.com/ https://jobs.apple.com.evil.com/", "jobs.apple.com")
+    assert not text_links_host("the page mentions jobs.apple.com with no link", "jobs.apple.com")
     polite.self_check()
     print("harvest self-check ok")
 

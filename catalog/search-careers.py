@@ -133,11 +133,16 @@ def count_jobs(payload) -> int | None:
 
 
 def _call(url: str, agent: str, method: str, data: bytes | None, read_body: bool):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None, b""
     headers = {"User-Agent": agent, "Accept": "application/json, text/html, */*"}
     if data is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
+        # Scheme checked above; callers pass board API hosts from the catalog.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=30) as response:
             body = response.read() if read_body else response.read(64)
             return response.status, body
