@@ -13,6 +13,7 @@ export type BoardSource =
   | "ashby"
   | "lever"
   | "remoteok"
+  | "jobicy"
   | "ycombinator";
 
 export const COMPANY_BOARDS = new Set<BoardSource>(["greenhouse", "ashby", "lever"]);
@@ -24,6 +25,7 @@ export const SOURCE_RANK: Record<BoardSource, number> = {
   himalayas: 3,
   ycombinator: 4,
   remoteok: 5,
+  jobicy: 6,
 };
 
 /** What a pay-floor filter can honestly do on that board's list payload. */
@@ -33,6 +35,7 @@ export const PAY_PARITY: Record<BoardSource, "exact" | "dropped" | "unavailable"
   lever: "dropped",
   himalayas: "exact",
   remoteok: "exact",
+  jobicy: "exact",
   ycombinator: "unavailable",
 };
 
@@ -53,6 +56,8 @@ export interface NormalizedPosting {
   url: string;
   postedAt: string | null;
   compMin: number | null;
+  /** ISO currency of compMin. A peso amount is not USD. */
+  compCurrency: string;
 }
 
 export interface AggregatedRole {
@@ -65,6 +70,7 @@ export interface AggregatedRole {
   url: string;
   postedAt: string | null;
   compMin: number | null;
+  compCurrency: string;
   fieldSource: BoardSource;
   postings: NormalizedPosting[];
 }
@@ -83,6 +89,11 @@ function text(value: unknown): string {
 function money(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
   return value;
+}
+
+function currencyCode(value: unknown): string {
+  const code = text(value).toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : "USD";
 }
 
 export function annualPay(amount: number | null, period: string | null): number | null {
@@ -134,6 +145,7 @@ export function fromGreenhouse(job: ParsedGreenhouseJob, companyName: string): N
     url: job.url,
     postedAt: job.postedAt,
     compMin: null,
+    compCurrency: "USD",
   };
 }
 
@@ -160,6 +172,7 @@ export function parseHimalayasJob(raw: unknown): NormalizedPosting | null {
     url: guid.split("?")[0],
     postedAt: isoFromUnix(record.pubDate),
     compMin: annualPay(money(record.minSalary), text(record.salaryPeriod) || null),
+    compCurrency: currencyCode(record.currency),
   };
 }
 
@@ -195,6 +208,7 @@ export function parseAshbyJob(raw: unknown, companyName: string): NormalizedPost
     url: text(record.jobUrl),
     postedAt: isoFromString(record.publishedAt),
     compMin: null,
+    compCurrency: "USD",
   };
 }
 
@@ -230,6 +244,7 @@ export function parseLeverJob(raw: unknown, companyName: string): NormalizedPost
     url: text(record.hostedUrl),
     postedAt: isoFromUnix(record.createdAt),
     compMin: null,
+    compCurrency: "USD",
   };
 }
 
@@ -261,7 +276,31 @@ export function parseRemoteOkJob(raw: unknown): NormalizedPosting | null {
     url: text(record.url),
     postedAt: isoFromString(record.date),
     compMin: annualPay(money(record.salary_min), "annual"),
-    };
+    compCurrency: currencyCode(record.salaryCurrency ?? record.currency),
+  };
+}
+
+export function parseJobicyJob(raw: unknown): NormalizedPosting | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const title = text(record.jobTitle);
+  const company = text(record.companyName);
+  const externalId = record.id == null ? "" : String(record.id).trim();
+  if (!title || !company || !externalId) return null;
+  const period = text(record.salaryPeriod) || "year";
+  return {
+    source: "jobicy",
+    externalId,
+    company,
+    title,
+    location: text(record.jobGeo),
+    remote: "remote",
+    department: "",
+    url: text(record.url),
+    postedAt: isoFromString(record.pubDate),
+    compMin: annualPay(money(record.salaryMin), period),
+    compCurrency: currencyCode(record.salaryCurrency),
+  };
 }
 
 export function parseRemoteOkFeed(raw: unknown): NormalizedPosting[] {
@@ -298,7 +337,9 @@ function roleFrom(postings: NormalizedPosting[]): AggregatedRole {
   const ordered = [...postings].sort(byRank);
   const lead = ordered[0];
   const department = ordered.find((posting) => posting.department)?.department ?? "";
-  const compMin = ordered.find((posting) => posting.compMin != null)?.compMin ?? null;
+  const paid = ordered.find((posting) => posting.compMin != null);
+  const compMin = paid?.compMin ?? null;
+  const compCurrency = paid?.compCurrency ?? "USD";
   return {
     id: `${lead.source}:${lead.externalId}`,
     company: lead.company,
@@ -309,6 +350,7 @@ function roleFrom(postings: NormalizedPosting[]): AggregatedRole {
     url: lead.url,
     postedAt: lead.postedAt,
     compMin,
+    compCurrency,
     fieldSource: lead.source,
     postings,
   };
@@ -339,7 +381,7 @@ function matches(role: AggregatedRole, filters: Filters): boolean {
   if (title && !role.title.toLowerCase().includes(title)) return false;
   const location = filters.location.trim().toLowerCase();
   if (location && !role.location.toLowerCase().includes(location)) return false;
-  if (filters.compFloor != null && filters.compFloor > 0) {
+  if (filters.compFloor != null && filters.compFloor > 0 && role.compCurrency === "USD") {
     if (role.compMin == null) {
       const payIsExact = role.postings.every((posting) => PAY_PARITY[posting.source] === "exact");
       if (payIsExact) return false;
