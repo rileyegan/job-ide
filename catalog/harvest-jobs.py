@@ -797,6 +797,26 @@ READERS["Site job links"] = read_site_links
 # Discovery
 # ---------------------------------------------------------------------------
 
+_HTTP_URL = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+
+
+def hostname_of(url: str) -> str:
+    """Lowercase host with a leading www. removed. Empty when the URL has no host."""
+    return (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.")
+
+
+def text_links_host(text: str, expected: str) -> bool:
+    """True when page text contains an http(s) URL whose host is exactly expected.
+
+    A lookalike such as notjobs.apple.com or jobs.apple.com.evil.com does not count.
+    A bare mention of the host, with no URL, does not count either.
+    """
+    for match in _HTTP_URL.findall(text or ""):
+        if hostname_of(match) == expected:
+            return True
+    return False
+
+
 def discover_one(gate, company: dict, verify_pages: int) -> dict:
     """At most three page requests on the company's own site, then one check per system."""
     start = gate.used
@@ -840,11 +860,9 @@ def discover_one(gate, company: dict, verify_pages: int) -> dict:
         for system, token in fingerprint(url + "\n" + text):
             if (system, token) not in [(s, t) for s, t, _ in pairs]:
                 pairs.append((system, token, url))
-    home_host = urllib.parse.urlparse(home.url).hostname or ""
-    home_host = home_host.lower().removeprefix("www.")
+    home_host = hostname_of(home.url)
     if home_host == "apple.com" and any(
-        (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.") == "jobs.apple.com"
-        or "jobs.apple.com" in text
+        hostname_of(url) == "jobs.apple.com" or text_links_host(text, "jobs.apple.com")
         for url, text in pages
     ):
         pairs.append(("Apple", "postLocation-USA", "https://jobs.apple.com/"))
@@ -1272,6 +1290,10 @@ def self_check() -> None:
     assert parse_board_url("Workday", "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs") == \
         "nvidia.wd5.myworkdayjobs.com|nvidia|NVIDIAExternalCareerSite"
     assert parse_board_url("Greenhouse", "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=false") == "gitlab"
+    assert hostname_of("https://www.Jobs.Apple.com/en-us/search") == "jobs.apple.com"
+    assert text_links_host('<a href="https://jobs.apple.com/en-us">Jobs</a>', "jobs.apple.com")
+    assert not text_links_host("https://notjobs.apple.com/ https://jobs.apple.com.evil.com/", "jobs.apple.com")
+    assert not text_links_host("the page mentions jobs.apple.com with no link", "jobs.apple.com")
     polite.self_check()
     print("harvest self-check ok")
 
