@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P1.1
-status: ready
-feature_branch: ""
-last_completed: ""
+current_step: P1.2
+status: in_progress
+feature_branch: "cursor/job-ide-boot-splash-2165"
+last_completed: "P1.1"
 ---
 
 # Job IDE relay packet
@@ -33,13 +33,13 @@ last_completed: ""
 
 ### P1.1 — Boot splash shell
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** In this repo, add a boot shell while the ledger loads: app name, loading state, and last-session counts when a snapshot already exists (roles, and placeholders for interested/applied if those fields are not wired yet). On `loadError`, stay on the splash with the error. Do not add interest storage yet. Keep persistence behavior.
 - **Checks:**
-  - [ ] `npm test` in this repo passes
-  - [ ] `npm run typecheck` in this repo passes
-  - [ ] Splash (or equivalent gate) is visible before `ready` in the UI code path
-- **Evidence:** _(empty until run)_
+  - [x] `npm test` in this repo passes
+  - [x] `npm run typecheck` in this repo passes
+  - [x] Splash (or equivalent gate) is visible before `ready` in the UI code path
+- **Evidence:** `npm test` — 4 files, 26 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/ui/App.tsx` returns `BootSplash` while `!ready`, while `loadError` is set, and until Continue. Loading copy is "Opening the ledger…". A saved snapshot shows Roles, Interested ("Not recorded yet"), and Applied (ledger length). Load error stays on the splash and hides Continue. Browser check at http://127.0.0.1:5173/: fresh profile showed the splash and Continue before the workspace; reload showed Roles 0, Interested Not recorded yet, Applied 0.
 
 ### P1.2 — Primary path after boot
 

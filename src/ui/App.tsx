@@ -18,6 +18,7 @@ import {
   updateRoleFacts,
 } from "../core/ledger";
 import type { ConnectorId, Filters, Snapshot } from "../core/types";
+import { BootSplash } from "./BootSplash";
 import { ConnectorsColumn } from "./ConnectorsColumn";
 import { DetailColumn } from "./DetailColumn";
 import { QueryColumn } from "./QueryColumn";
@@ -29,6 +30,8 @@ function newId(): string {
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
   const [ready, setReady] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [hadSnapshot, setHadSnapshot] = useState(false);
   const [allowSave, setAllowSave] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -62,6 +65,7 @@ export function App() {
           return;
         }
         setSnapshot(parsed);
+        setHadSnapshot(true);
         setAllowSave(true);
       })
       .catch((error: unknown) => {
@@ -142,15 +146,14 @@ export function App() {
     setBusy(false);
   }
 
-  if (!ready) {
-    return <div className="boot">Opening the ledger…</div>;
-  }
-  if (loadError) {
+  if (!ready || loadError || !entered) {
     return (
-      <div className="boot">
-        <h1>Job IDE</h1>
-        <p>{loadError}</p>
-      </div>
+      <BootSplash
+        loading={!ready}
+        error={loadError}
+        snapshot={ready && !loadError && hadSnapshot ? snapshot : null}
+        onContinue={() => setEntered(true)}
+      />
     );
   }
 
