@@ -111,6 +111,13 @@ export interface StoredMatchAnalysis {
   analyzedAt: string;
   model: string;
   analysis: MatchAnalysis;
+  resumeVersion: string | null;
+  resumePath: string;
+}
+
+export interface ResumeSource {
+  path: string;
+  version: string;
 }
 
 export interface Posting {
@@ -175,6 +182,7 @@ export interface Snapshot {
   interests: InterestEvent[];
   boards: GreenhouseBoard[];
   connectors: ConnectorSetting[];
+  resumeSource: ResumeSource;
 }
 
 export interface ParityClause {

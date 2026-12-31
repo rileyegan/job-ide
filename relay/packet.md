@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.6
+current_step: P4.7
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.5"
+last_completed: "P4.6"
 ---
 
 # Job IDE relay packet
@@ -182,13 +182,13 @@ last_completed: "P4.5"
 
 ### P4.6 — Resume source config
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Configurable path/version string for the active resume used in analyze. Record that version with the analysis payload.
 - **Checks:**
-  - [ ] Config/default path documented
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] Config/default path documented
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** README section **Active resume** documents the default path `~/Documents/resume.txt` and an empty default version until named. Setup **Active resume** saves `resumeSource.path` and `resumeSource.version` on the snapshot. `npx vitest run src/core/resumeSource.test.ts src/host/resumeHost.test.ts src/core/analyzeMatchStore.test.ts src/ui/analyzeMatchUi.test.ts --reporter=verbose` — 19 passed after the host-path split: default path; save path/version; empty path refused; older snapshot without `resumeSource` fills the default; analysis payload stores `resumeVersion` and `resumePath`; Analyze match UI reads `snapshot.resumeSource` and `readActiveResume`. `npm test` — 14 files, 98 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `rg` on README matched the default path in **Snapshot version** and **Active resume**. Host smoke: `POST /job-ide-host/resume/read` with `~/Documents/resume.txt` returned 404 `The active resume could not be read at /home/ubuntu/Documents/resume.txt.`; the same call with `/tmp/job-ide-p46-resume.txt` returned the fixture text. Browser check at http://127.0.0.1:5173/: Setup showed the default path; saving `/tmp/job-ide-p46-resume.txt` and `risk-v3` persisted after reload; role detail showed that path and version with no paste box; Analyze match with Ollama down left Acme / Staff Engineer Open; a missing path showed `The active resume could not be read at /tmp/job-ide-missing-resume.txt.`
 
 ### P4.7 — Plan 4 privacy and CI boundary
 

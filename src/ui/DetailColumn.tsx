@@ -14,6 +14,7 @@ import type {
   VisaStatus,
 } from "../core/types";
 import { analyzeMatch } from "../host/ollamaChat";
+import { readActiveResume } from "../host/resumeRead";
 import { formatWhen, freshnessLabel, money, statusLabel, todayInputValue } from "./format";
 
 interface DetailColumnProps {
@@ -128,7 +129,6 @@ export function DetailColumn(props: DetailColumnProps) {
         snapshot={props.snapshot}
         roleId={role.id}
         stored={role.lastAnalysis ?? null}
-        resumeVersion={ledger[0]?.resumeVersion ?? null}
         onStore={props.onStoreMatchAnalysis}
       />
 
@@ -239,25 +239,30 @@ function AnalyzeMatchPanel({
   snapshot,
   roleId,
   stored,
-  resumeVersion,
   onStore,
 }: {
   snapshot: Snapshot;
   roleId: string;
   stored: StoredMatchAnalysis | null;
-  resumeVersion: string | null;
   onStore: (input: MatchAnalysisRecordInput) => void;
 }) {
-  const [resumeText, setResumeText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shown = stored;
+  const resumeSource = snapshot.resumeSource;
 
   async function runAnalyze() {
     setBusy(true);
     setError(null);
     try {
-      const result = await analyzeMatch(buildAnalyzeMatchInput(snapshot, roleId, resumeText, resumeVersion));
+      const resume = await readActiveResume(resumeSource.path);
+      if (!resume.ok) {
+        setError(resume.error);
+        return;
+      }
+      const result = await analyzeMatch(
+        buildAnalyzeMatchInput(snapshot, roleId, resume.text, resumeSource.version || null),
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -267,6 +272,8 @@ function AnalyzeMatchPanel({
         analyzedAt: new Date().toISOString(),
         model: result.model,
         analysis: result.analysis,
+        resumeVersion: resumeSource.version || null,
+        resumePath: resumeSource.path,
       });
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : "Match analysis failed.");
@@ -281,15 +288,11 @@ function AnalyzeMatchPanel({
       <p className="hint">
         Advisory only. Analyze match does not set Interested, Not for me, Maybe later, or Applied.
       </p>
-      <label>
-        Resume text for this analysis
-        <textarea
-          rows={5}
-          value={resumeText}
-          onChange={(event) => setResumeText(event.target.value)}
-          placeholder="Paste the resume text to compare with this role."
-        />
-      </label>
+      <p className="hint">
+        Active resume: <span className="mono">{resumeSource.path}</span>
+        {resumeSource.version ? ` · version ${resumeSource.version}` : " · version unset"}. Change the path
+        and version in Setup.
+      </p>
       <button type="button" disabled={busy} onClick={() => void runAnalyze()}>
         {busy ? "Analyzing…" : "Analyze match"}
       </button>
@@ -305,6 +308,7 @@ function AdvisoryResult({ stored }: { stored: StoredMatchAnalysis }) {
     <div className="advisory-panel">
       <p className="advisory-meta">
         {stored.model} · {formatWhen(stored.analyzedAt)} · confidence {analysis.confidence}
+        {stored.resumeVersion ? ` · resume ${stored.resumeVersion}` : ""}
       </p>
       <p>{analysis.summary}</p>
       <p>

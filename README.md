@@ -16,7 +16,7 @@ Interest and apply are two different writes.
 
 Saved ledgers use snapshot version `1` (`SNAPSHOT_VERSION`). Job IDE loads version `1` only. A file with any other version is left unchanged, and the splash says the ledger is not version 1.
 
-Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. There is no version-`2` migrate step.
+Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. A missing `resumeSource` loads as the default active resume path `~/Documents/resume.txt`. There is no version-`2` migrate step.
 
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 
@@ -73,7 +73,13 @@ Job IDE checks `GET http://127.0.0.1:11434/api/tags` on boot. The desktop shell 
 
 Match chat uses `POST http://127.0.0.1:11434/api/chat` with `stream: false`. The desktop shell sends that request from Electron main. A browser session posts to the local Job IDE host, which then talks to Ollama. The renderer does not open its own Ollama chat connection. The single analyze path loads `prompts/job-match.md`, sends the resume, posting, and role fields, and parses a fixed JSON schema: must-haves with met/unmet and a quote, gaps, stretch, a summary of at most three sentences, and confidence. Pay and visa stay unchecked when the posting did not list them; a reply that invents those fields is rejected. The parser tries the reply once, then one repair retry. If that still fails, Job IDE shows an error and writes no fake score.
 
-On role detail, **Analyze match** sends the saved role fields and any resume text you paste to that host path. The advisory panel shows must-haves, gaps, stretch, summary, and confidence. That reply does not set Interested, Not for me, Maybe later, or Applied. The last analysis, model name, and timestamp stay on the requisition.
+## Active resume
+
+Analyze match uses one active resume file and version string. The default path is `~/Documents/resume.txt`. The default version is empty until you name one. Change both in **Setup** under **Active resume**. Job IDE stores that path and version on the ledger snapshot. A missing `resumeSource` on an older version-`1` file loads as the default path.
+
+The file should be plain text (`.txt` or similar). The desktop shell reads it in Electron main. A browser session asks the local Job IDE host to read the same path. The renderer does not open local files. If the file is missing or unreadable, Analyze match shows an error and writes no analysis.
+
+On role detail, **Analyze match** sends the saved role fields, the text of the active resume file, and the configured version string to the host analyze path. The advisory panel shows must-haves, gaps, stretch, summary, and confidence. That reply does not set Interested, Not for me, Maybe later, or Applied. The last analysis, model name, timestamp, resume version, and resume path stay on the requisition.
 
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 

@@ -9,6 +9,7 @@ export interface JobIdeHost {
   ollamaAnalyze?: (
     input: import("./ollamaChat").AnalyzeMatchInput,
   ) => Promise<import("./ollamaChat").OllamaAnalyzeResult>;
+  resumeRead?: (path: string) => Promise<import("./resumeHost").ResumeReadResult>;
 }
 
 export interface LoadResult {

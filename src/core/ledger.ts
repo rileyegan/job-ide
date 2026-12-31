@@ -4,6 +4,7 @@ import { assertBoardToken } from "./greenhouse";
 import { locationKey, nameKey, titleKey } from "./normalize";
 import { buildPlan } from "./plan";
 import { validateMatchAnalysis } from "../host/matchAnalysis";
+import { defaultResumeSource, normalizeResumeSource, parseResumeSource } from "./resumeSource";
 import type {
   Channel,
   Company,
@@ -71,6 +72,7 @@ export function emptySnapshot(): Snapshot {
       { id: "greenhouse", enabled: true },
       { id: "ashby", enabled: true },
     ],
+    resumeSource: defaultResumeSource(),
   };
 }
 
@@ -154,6 +156,7 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   const snapshot = raw as Snapshot;
   snapshot.interests = collapseCurrentInterests(parsedInterests);
   backfillInterestsFromJourney(snapshot);
+  snapshot.resumeSource = parseResumeSource(record.resumeSource);
   for (const role of snapshot.requisitions) {
     if (!role || typeof role !== "object") continue;
     role.lastAnalysis = parseStoredMatchAnalysis(role.lastAnalysis);
@@ -169,10 +172,16 @@ function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
   if (typeof record.model !== "string" || !record.model.trim()) return null;
   const analysis = validateMatchAnalysis(record.analysis);
   if (!analysis) return null;
+  if (record.resumeVersion != null && typeof record.resumeVersion !== "string") return null;
+  if (record.resumePath != null && typeof record.resumePath !== "string") return null;
+  const resumeVersion = typeof record.resumeVersion === "string" ? record.resumeVersion.trim() : "";
+  const resumePath = typeof record.resumePath === "string" ? record.resumePath.trim() : "";
   return {
     analyzedAt: record.analyzedAt,
     model: record.model.trim(),
     analysis,
+    resumeVersion: resumeVersion || null,
+    resumePath,
   };
 }
 
@@ -519,6 +528,8 @@ export interface MatchAnalysisRecordInput {
   analyzedAt: string;
   model: string;
   analysis: MatchAnalysis;
+  resumeVersion?: string | null;
+  resumePath?: string | null;
 }
 
 export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisRecordInput): Snapshot {
@@ -531,7 +542,18 @@ export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisReco
   const next = cloneSnapshot(snapshot);
   const role = next.requisitions.find((item) => item.id === input.requisitionId);
   if (!role) throw new Error("That role is not in the ledger.");
-  role.lastAnalysis = { analyzedAt, model, analysis };
+  const resumeVersion = input.resumeVersion?.trim() ? input.resumeVersion.trim() : null;
+  const resumePath = input.resumePath?.trim() ? input.resumePath.trim() : next.resumeSource.path;
+  role.lastAnalysis = { analyzedAt, model, analysis, resumeVersion, resumePath };
+  return next;
+}
+
+export function setResumeSource(
+  snapshot: Snapshot,
+  input: { path?: string | null; version?: string | null },
+): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  next.resumeSource = normalizeResumeSource(input);
   return next;
 }
 

@@ -19,11 +19,15 @@ describe("Analyze match UI", () => {
     expect(detailSource).toContain("function AdvisoryResult");
     expect(detailSource).toContain("key={`analyze-${role.id}`}");
     expect(detailSource).toContain("key={`facts-${role.id}`}");
+    expect(detailSource).toContain("snapshot.resumeSource");
+    expect(detailSource).toContain("readActiveResume");
   });
 
   it("does not call interest or apply setters from analyze success", () => {
     const panel = sliceBetween(detailSource, "function AnalyzeMatchPanel", "function AdvisoryResult");
     expect(panel).toContain("analyzeMatch");
+    expect(panel).toContain("readActiveResume");
+    expect(panel).toContain("resumeSource.version");
     expect(panel).toContain("onStore({");
     expect(panel).not.toContain("onSetJourneyStatus");
     expect(panel).not.toContain("onAddLedger");

@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld("jobIdeHost", {
   path: () => ipcRenderer.invoke("ledger:path"),
   ollamaHealth: () => ipcRenderer.invoke("ollama:health"),
   ollamaAnalyze: (input) => ipcRenderer.invoke("ollama:analyze", input),
+  resumeRead: (path) => ipcRenderer.invoke("resume:read", path),
 });

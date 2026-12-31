@@ -66,6 +66,8 @@ describe("recordMatchAnalysis", () => {
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,
+      resumeVersion: null,
+      resumePath: "~/Documents/resume.txt",
     });
     expect(stored.interests).toEqual(interested.interests);
     expect(stored.ledger).toEqual([]);
@@ -113,6 +115,8 @@ describe("recordMatchAnalysis", () => {
       analyzedAt: LATER,
       model: "job-match",
       analysis: secondAnalysis,
+      resumeVersion: null,
+      resumePath: "~/Documents/resume.txt",
     });
     expect(second.requisitions[0]?.status).toBe("open");
   });
@@ -136,6 +140,8 @@ describe("recordMatchAnalysis", () => {
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,
+      resumeVersion: null,
+      resumePath: "~/Documents/resume.txt",
     });
     expect(parsed?.requisitions[0]?.status).toBe("open");
   });

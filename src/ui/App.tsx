@@ -18,6 +18,7 @@ import {
   search,
   setBoardEnabled,
   setConnectorEnabled,
+  setResumeSource,
   updateRoleFacts,
 } from "../core/ledger";
 import type { ConnectorId, Filters, Snapshot } from "../core/types";
@@ -219,6 +220,7 @@ export function App() {
             onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
             onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
             onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
+            onSetResumeSource={(input) => setSnapshot((current) => setResumeSource(current, input))}
             onAddManual={(input) => {
               let selected = "";
               const stamped = new Date().toISOString();

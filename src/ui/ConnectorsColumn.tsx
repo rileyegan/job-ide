@@ -11,6 +11,7 @@ interface ConnectorsColumnProps {
   onAddBoard: (token: string) => void;
   onToggleBoard: (token: string, enabled: boolean) => void;
   onRemoveBoard: (token: string) => void;
+  onSetResumeSource: (input: { path: string; version: string }) => void;
   onAddManual: (input: Omit<ManualInput, "ids" | "now">) => void;
 }
 
@@ -28,12 +29,17 @@ export function ConnectorsColumn({
   onAddBoard,
   onToggleBoard,
   onRemoveBoard,
+  onSetResumeSource,
   onAddManual,
 }: ConnectorsColumnProps) {
   const outcomes = summarizeOutcomes(snapshot);
   const [token, setToken] = useState("");
   const [boardError, setBoardError] = useState<string | null>(null);
   const [manualError, setManualError] = useState<string | null>(null);
+  const [resumePath, setResumePath] = useState(snapshot.resumeSource.path);
+  const [resumeVersion, setResumeVersion] = useState(snapshot.resumeSource.version);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+  const [resumeSaved, setResumeSaved] = useState(false);
 
   function addBoard(event: FormEvent) {
     event.preventDefault();
@@ -76,6 +82,58 @@ export function ConnectorsColumn({
       <section>
         <h2>Setup</h2>
         <p className="hint">Connectors and board slugs live here. The session starts on query, fetch, and triage.</p>
+      </section>
+      <section>
+        <h2>Active resume</h2>
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setResumeError(null);
+            try {
+              onSetResumeSource({ path: resumePath, version: resumeVersion });
+              setResumeSaved(true);
+            } catch (error) {
+              setResumeSaved(false);
+              setResumeError(error instanceof Error ? error.message : "That resume source could not be saved.");
+            }
+          }}
+        >
+          <label>
+            Resume path
+            <input
+              value={resumePath}
+              onChange={(event) => {
+                setResumePath(event.target.value);
+                setResumeSaved(false);
+              }}
+              placeholder="~/Documents/resume.txt"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </label>
+          <label>
+            Resume version
+            <input
+              value={resumeVersion}
+              onChange={(event) => {
+                setResumeVersion(event.target.value);
+                setResumeSaved(false);
+              }}
+              placeholder="optional version name"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </label>
+          <button type="submit">{resumeSaved ? "Saved" : "Save resume source"}</button>
+          {resumeError ? <p className="error">{resumeError}</p> : null}
+          <p className="hint">
+            Analyze match reads this plain-text file. The default path is ~/Documents/resume.txt. The version
+            string is stored with the last analysis.
+          </p>
+        </form>
       </section>
       <section>
         <h2>Connectors</h2>

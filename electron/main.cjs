@@ -1,7 +1,44 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { parseMatchAnalysis } = require("./matchAnalysis.cjs");
+
+const MAX_RESUME_BYTES = 512 * 1024;
+
+function expandResumePath(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) throw new Error("Set the active resume path in Setup.");
+  if (trimmed === "~") return os.homedir();
+  if (trimmed.startsWith("~/")) return path.resolve(os.homedir(), trimmed.slice(2));
+  if (path.isAbsolute(trimmed)) return trimmed;
+  return path.resolve(trimmed);
+}
+
+function readResumeFile(rawPath) {
+  const configured = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (!configured) {
+    return { ok: false, error: "Set the active resume path in Setup." };
+  }
+  let resolved = configured;
+  try {
+    resolved = expandResumePath(configured);
+    const stat = fs.statSync(resolved);
+    if (!stat.isFile()) {
+      return { ok: false, error: `The active resume path is not a file: ${resolved}` };
+    }
+    if (stat.size > MAX_RESUME_BYTES) {
+      return { ok: false, error: `The active resume file is larger than ${MAX_RESUME_BYTES} bytes.` };
+    }
+    const text = fs.readFileSync(resolved, "utf8");
+    if (text.includes("\0")) {
+      return { ok: false, error: "The active resume file is not plain text." };
+    }
+    return { ok: true, path: resolved, text };
+  } catch {
+    return { ok: false, error: `The active resume could not be read at ${resolved}.` };
+  }
+}
 
 function ledgerFile() {
   return path.join(app.getPath("userData"), "ledger.json");
@@ -275,6 +312,7 @@ app.whenReady().then(() => {
   ipcMain.handle("ledger:path", () => ledgerFile());
   ipcMain.handle("ollama:health", () => checkOllamaHealth());
   ipcMain.handle("ollama:analyze", (_event, input) => analyzeMatchOnHost(input));
+  ipcMain.handle("resume:read", (_event, resumePath) => readResumeFile(resumePath));
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
