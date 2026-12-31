@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P2.3
+current_step: P2.4
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P2.2"
+last_completed: "P2.3"
 ---
 
 # Job IDE relay packet
@@ -108,13 +108,13 @@ last_completed: "P2.2"
 
 ### P2.3 — Apply submission remains manual
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Keep apply as explicit ledger + `applied` stage (existing forms). Document that ATS APIs are not used. Optional: prefer enabling apply after interest, but do not require it. Clarify idempotency: interest one-current; apply may allow multiple entries if already true.
 - **Checks:**
-  - [ ] README states apply is self-reported / no ATS detect
-  - [ ] `npm test` passes
-  - [ ] Existing apply ledger tests still pass
-- **Evidence:** _(empty until run)_
+  - [x] README states apply is self-reported / no ATS detect
+  - [x] `npm test` passes
+  - [x] Existing apply ledger tests still pass
+- **Evidence:** README paragraph: "Apply is self-reported. You record what you sent in **What you sent**; that write is an explicit ledger row and moves the role to `applied`. Job IDE does not call ATS APIs and does not detect applications from Greenhouse, Ashby, or any other applicant-tracking system." The same paragraph says interest is preferred but not required, interest keeps one current decision per role, and apply may keep more than one ledger row. `npx vitest run src/core/ledger.test.ts src/core/journey.test.ts src/core/interests.test.ts --reporter=verbose` — 27 passed, including the existing "records what was sent and moves status from the latest stage" and "keeps the apply pipeline after a journey decision", plus new "records an application without an interest decision" and "keeps more than one apply ledger row for the same role". `npm test` — 7 files, 50 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `addLedgerEntry` still appends a ledger row and sets `applied` from the existing What you sent form. `src/ui/DetailColumn.tsx` keeps that form enabled before interest, highlights it after Interested, and states that apply is self-reported with no ATS detect. Browser check at http://127.0.0.1:5173/: Acme / Staff Engineer recorded risk-v3 with no interest decision; status Applied and Applied 1; a second send kept risk-v3 and added risk-v4; reload kept both rows; Beta / Analyst Interested highlighted What you sent, then analyst-v1 moved Applied to 2.
 
 ### P2.4 — Plan 2 docs and freeze
 

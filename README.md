@@ -4,6 +4,8 @@ Local Mac app for roles you might apply to. One requisition can carry a Greenhou
 
 The ledger stays on this machine. A browser session uses the browser profile. The installed app writes `ledger.json` under Application Support. A run fetches a public Greenhouse board only when you click **Run fetch**. The app does not submit applications.
 
+Apply is self-reported. You record what you sent in **What you sent**; that write is an explicit ledger row and moves the role to `applied`. Job IDE does not call ATS APIs and does not detect applications from Greenhouse, Ashby, or any other applicant-tracking system. Prefer recording a send after you mark Interested, but interest is not required. Interest keeps one current decision per role. Apply may keep more than one ledger row for the same role if you record more than one send.
+
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 
 The home summary strip counts new or undecided roles, interested roles, passed or parked roles, and applied roles from the saved ledger. Discovery is done when no new or undecided roles remain, or when only Maybe later (parked) roles are left.

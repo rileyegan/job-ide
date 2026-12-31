@@ -585,6 +585,7 @@ export function addLedgerEntry(snapshot: Snapshot, input: LedgerInput): Snapshot
     createdAt: input.now,
   };
   next.ledger.push(entry);
+  // Apply is self-reported. A later send adds another ledger row; it does not overwrite.
   if (canSetJourneyStatus(role.status)) role.status = "applied";
   return next;
 }

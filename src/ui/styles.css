@@ -367,6 +367,11 @@ label {
   color: var(--text);
 }
 
+.apply-record.preferred {
+  border: 1px solid var(--approx);
+  padding: 0.7rem;
+}
+
 .text-button {
   background: transparent;
   border-color: transparent;

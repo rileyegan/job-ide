@@ -45,6 +45,16 @@ const RESOLUTION_LABEL: Record<JourneyStatus, string> = {
   parked: "Maybe later",
 };
 
+function applyHint(status: Snapshot["requisitions"][number]["status"]): string {
+  if (status === "interested") {
+    return "You marked this role Interested. Record what you sent when you apply. Job IDE does not submit to an ATS or detect an application.";
+  }
+  if (canSetJourneyStatus(status)) {
+    return "Prefer deciding interest first. You can still record what you sent without that decision. Apply is self-reported; Job IDE does not detect ATS submissions.";
+  }
+  return "Each send is a new ledger row. Apply is self-reported; Job IDE does not detect ATS submissions.";
+}
+
 export function DetailColumn(props: DetailColumnProps) {
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -128,9 +138,9 @@ export function DetailColumn(props: DetailColumnProps) {
 
       <FactsForm key={role.id} roleId={role.id} role={role} onSave={props.onSaveFacts} />
 
-      <section>
+      <section className={role.status === "interested" ? "apply-record preferred" : "apply-record"}>
         <h3>What you sent</h3>
-        <p className="hint">Recording an application is optional after you decide interest.</p>
+        <p className="hint">{applyHint(role.status)}</p>
         <LedgerForm requisitionId={role.id} onAdd={props.onAddLedger} />
         <ul className="sent-list">
           {ledger.map((entry) => (
