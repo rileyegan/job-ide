@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P1.4
+current_step: P1.5
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P1.3"
+last_completed: "P1.4"
 ---
 
 # Job IDE relay packet
@@ -63,14 +63,14 @@ last_completed: "P1.3"
 
 ### P1.4 — Journey statuses in the model
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Extend requisition status (or an adjacent field) for `interested`, `passed`, and `parked` (Maybe later) without breaking existing `open` → `applied` → … stages. Wire the P1.3 actions to these statuses. Applied remains a later step.
 - **Checks:**
-  - [ ] Unit tests cover status transitions for the three journey outcomes
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Old `ledger.json` / snapshot v1 still parses or a documented migrate path exists
-- **Evidence:** _(empty until run)_
+  - [x] Unit tests cover status transitions for the three journey outcomes
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+  - [x] Old `ledger.json` / snapshot v1 still parses or a documented migrate path exists
+- **Evidence:** `npx vitest run src/core/journey.test.ts --reporter=verbose` — 6 passed: open→interested, open→passed, open→parked, later decision replaces earlier, interested then apply→applied then reply→replied (journey setter refused after apply), and a v1 snapshot with only old statuses still parses. `npm test` — 5 files, 32 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `SNAPSHOT_VERSION` stays 1; `parseSnapshot` still accepts version-1 ledgers whose requisitions use `open` / `applied` / later stages, so old `ledger.json` files load with no migrate step. `src/ui/DetailColumn.tsx` calls `setJourneyStatus` for Interested / Not for me / Maybe later. Browser check at http://127.0.0.1:5173/: Acme / Staff Engineer moved Open → Interested → Maybe later → Not for me; reload kept Not for me; recording resume v1 moved status to Applied and disabled the three interest buttons.
 
 ### P1.5 — Home summary strip
 

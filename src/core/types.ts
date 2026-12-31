@@ -6,8 +6,11 @@ export type RemotePolicy = "remote" | "hybrid" | "onsite" | "unknown";
 
 export type VisaStatus = "unknown" | "listed" | "not_listed";
 
+export type JourneyStatus = "interested" | "passed" | "parked";
+
 export type ReqStatus =
   | "open"
+  | JourneyStatus
   | "applied"
   | "replied"
   | "interviewing"

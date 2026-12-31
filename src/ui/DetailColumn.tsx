@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dateInputToIso } from "../core/dates";
-import { fieldSourceFor, freshnessFor } from "../core/ledger";
+import { canSetJourneyStatus, fieldSourceFor, freshnessFor, isJourneyStatus } from "../core/ledger";
 import type { RoleFactsInput, StageInput } from "../core/ledger";
-import type { Channel, LedgerEntry, Snapshot, Stage, VisaStatus } from "../core/types";
+import type { Channel, JourneyStatus, LedgerEntry, Snapshot, Stage, VisaStatus } from "../core/types";
 import { formatWhen, freshnessLabel, money, statusLabel, todayInputValue } from "./format";
 
 interface DetailColumnProps {
@@ -18,6 +18,7 @@ interface DetailColumnProps {
     answersNote: string;
   }) => void;
   onAddStage: (input: Omit<StageInput, "ids">) => void;
+  onSetJourneyStatus: (requisitionId: string, status: JourneyStatus) => void;
   onRemove: (id: string) => void;
 }
 
@@ -32,23 +33,20 @@ const STAGES: { value: Stage; label: string }[] = [
   { value: "closed", label: "Closed" },
 ];
 
-type RoleResolution = "interested" | "not_for_me" | "maybe_later";
-
-const RESOLUTION_ACTIONS: { value: RoleResolution; label: string }[] = [
+const RESOLUTION_ACTIONS: { value: JourneyStatus; label: string }[] = [
   { value: "interested", label: "Interested" },
-  { value: "not_for_me", label: "Not for me" },
-  { value: "maybe_later", label: "Maybe later" },
+  { value: "passed", label: "Not for me" },
+  { value: "parked", label: "Maybe later" },
 ];
 
-const RESOLUTION_LABEL: Record<RoleResolution, string> = {
+const RESOLUTION_LABEL: Record<JourneyStatus, string> = {
   interested: "Interested",
-  not_for_me: "Not for me",
-  maybe_later: "Maybe later",
+  passed: "Not for me",
+  parked: "Maybe later",
 };
 
 export function DetailColumn(props: DetailColumnProps) {
   const panelRef = useRef<HTMLElement>(null);
-  const [resolutions, setResolutions] = useState<Record<string, RoleResolution>>({});
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
   }, [props.selectedId]);
@@ -97,8 +95,8 @@ export function DetailColumn(props: DetailColumnProps) {
 
       <ResolutionActions
         roleId={role.id}
-        resolution={resolutions[role.id] ?? null}
-        onResolve={(next) => setResolutions((current) => ({ ...current, [role.id]: next }))}
+        status={role.status}
+        onResolve={(next) => props.onSetJourneyStatus(role.id, next)}
       />
 
       <section>
@@ -160,17 +158,23 @@ export function DetailColumn(props: DetailColumnProps) {
 
 function ResolutionActions({
   roleId,
-  resolution,
+  status,
   onResolve,
 }: {
   roleId: string;
-  resolution: RoleResolution | null;
-  onResolve: (next: RoleResolution) => void;
+  status: Snapshot["requisitions"][number]["status"];
+  onResolve: (next: JourneyStatus) => void;
 }) {
+  const resolution = isJourneyStatus(status) ? status : null;
+  const locked = !canSetJourneyStatus(status);
   return (
     <section className="resolution" aria-labelledby={`resolution-${roleId}`}>
       <h3 id={`resolution-${roleId}`}>Decide interest</h3>
-      <p className="hint">Resolve this role without recording an application.</p>
+      <p className="hint">
+        {locked
+          ? "Application stages take over after you record what you sent."
+          : "Resolve this role without recording an application."}
+      </p>
       <div className="resolution-actions" role="group" aria-label="Interest resolution">
         {RESOLUTION_ACTIONS.map((action) => (
           <button
@@ -178,6 +182,7 @@ function ResolutionActions({
             type="button"
             className={resolution === action.value ? "resolution-action selected" : "resolution-action"}
             aria-pressed={resolution === action.value}
+            disabled={locked}
             onClick={() => onResolve(action.value)}
           >
             {action.label}
@@ -185,7 +190,11 @@ function ResolutionActions({
         ))}
       </div>
       <p className="resolution-current">
-        {resolution ? `This session: ${RESOLUTION_LABEL[resolution]}.` : "No interest decision yet."}
+        {locked
+          ? `Status: ${statusLabel(status)}.`
+          : resolution
+            ? `Current decision: ${RESOLUTION_LABEL[resolution]}.`
+            : "No interest decision yet."}
       </p>
     </section>
   );

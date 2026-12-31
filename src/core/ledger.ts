@@ -9,6 +9,7 @@ import type {
   ConnectorId,
   Filters,
   Freshness,
+  JourneyStatus,
   LedgerEntry,
   Posting,
   RemotePolicy,
@@ -40,6 +41,16 @@ const STAGE_STATUS: Record<Stage, ReqStatus> = {
 };
 
 const REPLY_STAGES = new Set<Stage>(["reply", "screen", "loop", "offer", "rejected"]);
+
+const JOURNEY_STATUSES = new Set<ReqStatus>(["interested", "passed", "parked"]);
+
+export function isJourneyStatus(status: ReqStatus): status is JourneyStatus {
+  return JOURNEY_STATUSES.has(status);
+}
+
+export function canSetJourneyStatus(status: ReqStatus): boolean {
+  return status === "open" || isJourneyStatus(status);
+}
 
 export function emptySnapshot(): Snapshot {
   return {
@@ -425,6 +436,17 @@ export function updateRoleFacts(snapshot: Snapshot, input: RoleFactsInput): Snap
   return next;
 }
 
+export function setJourneyStatus(snapshot: Snapshot, requisitionId: string, status: JourneyStatus): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  if (!canSetJourneyStatus(role.status)) {
+    throw new Error("Interest can be set only before an application is recorded.");
+  }
+  role.status = status;
+  return next;
+}
+
 export interface LedgerInput {
   requisitionId: string;
   appliedAt: string;
@@ -451,7 +473,7 @@ export function addLedgerEntry(snapshot: Snapshot, input: LedgerInput): Snapshot
     createdAt: input.now,
   };
   next.ledger.push(entry);
-  if (role.status === "open") role.status = "applied";
+  if (canSetJourneyStatus(role.status)) role.status = "applied";
   return next;
 }
 

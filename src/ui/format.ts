@@ -9,6 +9,9 @@ const FRESHNESS_LABEL: Record<Freshness, string> = {
 
 const STATUS_LABEL: Record<ReqStatus, string> = {
   open: "Open",
+  interested: "Interested",
+  passed: "Not for me",
+  parked: "Maybe later",
   applied: "Applied",
   replied: "Replied",
   interviewing: "Interviewing",
