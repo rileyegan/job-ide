@@ -310,6 +310,24 @@ label {
   margin: 0.2rem 0 0.45rem;
 }
 
+.resolution-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.resolution-action.selected {
+  border-color: var(--approx);
+  background: var(--selected);
+}
+
+.resolution-current {
+  margin-top: 0.55rem;
+  min-height: 1.4em;
+  color: var(--text);
+}
+
 .text-button {
   background: transparent;
   border-color: transparent;

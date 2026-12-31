@@ -32,8 +32,23 @@ const STAGES: { value: Stage; label: string }[] = [
   { value: "closed", label: "Closed" },
 ];
 
+type RoleResolution = "interested" | "not_for_me" | "maybe_later";
+
+const RESOLUTION_ACTIONS: { value: RoleResolution; label: string }[] = [
+  { value: "interested", label: "Interested" },
+  { value: "not_for_me", label: "Not for me" },
+  { value: "maybe_later", label: "Maybe later" },
+];
+
+const RESOLUTION_LABEL: Record<RoleResolution, string> = {
+  interested: "Interested",
+  not_for_me: "Not for me",
+  maybe_later: "Maybe later",
+};
+
 export function DetailColumn(props: DetailColumnProps) {
   const panelRef = useRef<HTMLElement>(null);
+  const [resolutions, setResolutions] = useState<Record<string, RoleResolution>>({});
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
   }, [props.selectedId]);
@@ -43,7 +58,7 @@ export function DetailColumn(props: DetailColumnProps) {
     return (
       <aside className="detail empty" ref={panelRef}>
         <h2>Role</h2>
-        <p>Select a role from the results to review it. Recording an application comes after you have looked at the posting.</p>
+        <p>Select a role from the results. Decide interest first.</p>
       </aside>
     );
   }
@@ -80,6 +95,12 @@ export function DetailColumn(props: DetailColumnProps) {
         </p>
       ) : null}
 
+      <ResolutionActions
+        roleId={role.id}
+        resolution={resolutions[role.id] ?? null}
+        onResolve={(next) => setResolutions((current) => ({ ...current, [role.id]: next }))}
+      />
+
       <section>
         <h3>Sources</h3>
         <ul className="source-list">
@@ -109,6 +130,7 @@ export function DetailColumn(props: DetailColumnProps) {
 
       <section>
         <h3>What you sent</h3>
+        <p className="hint">Recording an application is optional after you decide interest.</p>
         <LedgerForm requisitionId={role.id} onAdd={props.onAddLedger} />
         <ul className="sent-list">
           {ledger.map((entry) => (
@@ -133,6 +155,39 @@ export function DetailColumn(props: DetailColumnProps) {
 
       <RemoveRole id={role.id} title={role.title} onRemove={props.onRemove} />
     </aside>
+  );
+}
+
+function ResolutionActions({
+  roleId,
+  resolution,
+  onResolve,
+}: {
+  roleId: string;
+  resolution: RoleResolution | null;
+  onResolve: (next: RoleResolution) => void;
+}) {
+  return (
+    <section className="resolution" aria-labelledby={`resolution-${roleId}`}>
+      <h3 id={`resolution-${roleId}`}>Decide interest</h3>
+      <p className="hint">Resolve this role without recording an application.</p>
+      <div className="resolution-actions" role="group" aria-label="Interest resolution">
+        {RESOLUTION_ACTIONS.map((action) => (
+          <button
+            key={action.value}
+            type="button"
+            className={resolution === action.value ? "resolution-action selected" : "resolution-action"}
+            aria-pressed={resolution === action.value}
+            onClick={() => onResolve(action.value)}
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+      <p className="resolution-current">
+        {resolution ? `This session: ${RESOLUTION_LABEL[resolution]}.` : "No interest decision yet."}
+      </p>
+    </section>
   );
 }
 

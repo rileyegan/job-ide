@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P1.3
+current_step: P1.4
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P1.2"
+last_completed: "P1.3"
 ---
 
 # Job IDE relay packet
@@ -53,13 +53,13 @@ last_completed: "P1.2"
 
 ### P1.3 — Role resolution end state (UI)
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** On role detail, add explicit resolution actions: Interested / Not for me / Maybe later. These may be UI stubs that set local/component state if Plan 2 storage is not present yet, but the user must be able to resolve a card without opening the apply form. Empty-detail copy should say decide interest first.
 - **Checks:**
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Detail UI exposes the three resolution actions in source
-- **Evidence:** _(empty until run)_
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+  - [x] Detail UI exposes the three resolution actions in source
+- **Evidence:** `npm test` — 4 files, 26 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/ui/DetailColumn.tsx` renders Interested, Not for me, and Maybe later on role detail and keeps the choice in component state. Empty-detail copy is "Select a role from the results. Decide interest first." Browser check at http://127.0.0.1:5173/: empty Role panel showed that copy; a manual Acme / Staff Engineer role showed the three actions above the apply form; clicking Interested, Maybe later, then Not for me updated "This session" without filling or submitting "What you sent". Role status stayed Open, which P1.4 wires next.
 
 ### P1.4 — Journey statuses in the model
 
