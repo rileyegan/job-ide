@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import readme from "../../README.md?raw";
 import {
   addLedgerEntry,
   addManual,
@@ -81,6 +82,15 @@ describe("ranking gates", () => {
     expect(INTEREST_ONLY_RANK_FLOOR).toBe(50);
     expect(INTEREST_ONLY_RANK_FLOOR).toBeGreaterThan(APPLIED_RANK_FLOOR);
     expect(RANKING_CONSUMER_PRESENT).toBe(false);
+  });
+
+  it("documents recording-only ranking and an out-of-band consumer in README", () => {
+    expect(readme).toContain("## Ranking consumer");
+    expect(readme).toContain("records decisions only until N labels");
+    expect(readme).toContain("25 applied roles");
+    expect(readme).toContain("50 interest-only labels");
+    expect(readme).toContain("`jobdesk match`");
+    expect(readme).toContain("out of band");
   });
 
   it("refuses ranking on an empty ledger and leaves search order unchanged", () => {

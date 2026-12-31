@@ -50,6 +50,12 @@ The delayed label set is `replied`, `interviewing`, `offer`, `rejected`, `ghoste
 
 **Export decisions** in Setup writes frozen decision rows as JSONL. Each line is one decision: `id`, `requisitionId`, `decidedAt`, `kind`, `label`, `delayedLabels`, and the frozen features from decision time. The installed app writes `decisions.jsonl` under Application Support, next to `ledger.json`. A browser session posts the same JSONL to the local Job IDE host, which writes `decisions.jsonl` under the local app-data folder (`~/Library/Application Support/job-ide` on a Mac, `~/.config/job-ide` on Linux). Decision export is local-only. Job IDE does not upload decisions for cloud training. The export file is not committed.
 
+## Ranking consumer
+
+Job IDE records decisions only until N labels. N is 25 applied roles, or 50 interest-only labels (Interested or Not for me). Maybe later does not count toward the interest-only floor. Until those floors pass, this version is recording only: it leaves each role unranked and does not hide roles.
+
+A future offline ranker, or a `jobdesk match` reweight, is out of band. Job IDE does not ship that consumer. Meeting a floor still does not re-rank or hide roles in this app. Decision export stays on this machine so an out-of-band ranker can read `decisions.jsonl` later.
+
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 
 The home summary strip counts new or undecided roles, interested roles, passed or parked roles, and applied roles from the saved ledger. Discovery is done when no new or undecided roles remain, or when only Maybe later (parked) roles are left.
@@ -115,7 +121,7 @@ On role detail, **Analyze match** sends the saved role fields, the text of the a
 
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 
-This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Ranking needs 25 applied roles or 50 interest-only labels (Interested or Not for me). Maybe later does not count toward the interest-only floor. Until those floors pass and a ranking consumer exists, Job IDE leaves each role unranked and does not hide roles. The app does not put a percent on a role.
+This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Ranking needs 25 applied roles or 50 interest-only labels (Interested or Not for me). Maybe later does not count toward the interest-only floor. Until those floors pass, Job IDE records decisions only, leaves each role unranked, and does not hide roles. A future offline ranker or `jobdesk match` reweight is out of band. The app does not put a percent on a role.
 
 ## Run it in a browser
 

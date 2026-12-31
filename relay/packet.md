@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P3.5
-status: in_progress
+current_step: DONE
+status: complete
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P3.4"
+last_completed: "P3.5"
 ---
 
 # Job IDE relay packet
@@ -245,11 +245,11 @@ last_completed: "P3.4"
 
 ### P3.5 — Consumer stub and closeout
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Add README section: recording only until N labels; future offline ranker / `jobdesk match` reweight is out of band. Mark packet `status: complete` when checks pass. Do **not** spawn another agent.
 - **Checks:**
-  - [ ] README consumer section present
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Packet frontmatter `status: complete` and `current_step` left on `P3.5` or set `current_step: DONE`
-- **Evidence:** _(empty until run)_
+  - [x] README consumer section present
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+  - [x] Packet frontmatter `status: complete` and `current_step` left on `P3.5` or set `current_step: DONE`
+- **Evidence:** `rg -n "## Ranking consumer|records decisions only until N labels|jobdesk match|out of band" README.md` matched the new **Ranking consumer** section: Job IDE records decisions only until N labels; N is 25 applied roles or 50 interest-only labels (Interested or Not for me); Maybe later does not count; a future offline ranker or `jobdesk match` reweight is out of band; Job IDE does not ship that consumer and still does not re-rank or hide roles. `npx vitest run src/core/rankingGates.test.ts --reporter=verbose` — 10 passed, including "documents recording-only ranking and an out-of-band consumer in README". `npm test` — 21 files, 126 passed, 2 skipped (live boards and live Ollama). `npm run typecheck` — `tsc --noEmit` exit 0. Packet frontmatter is `status: complete`, `current_step: DONE`, `last_completed: "P3.5"`. Relay is complete; no further agent was spawned.
