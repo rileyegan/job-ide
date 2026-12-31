@@ -1,3 +1,9 @@
+import {
+  isMatchAnalysis,
+  parseMatchAnalysis,
+  type MatchAnalysis,
+  type MatchAnalysisContext,
+} from "./matchAnalysis";
 import { OLLAMA_DEFAULT_MODEL, OLLAMA_HOST, OLLAMA_ORIGIN, OLLAMA_PORT } from "./ollamaHealth";
 
 export const OLLAMA_CHAT_TIMEOUT_MS = 60_000;
@@ -40,7 +46,14 @@ export interface AnalyzeMatchInput {
   visa?: string;
 }
 
-export type OllamaAnalyzeResult = OllamaChatResult;
+export interface OllamaAnalyzeSuccess {
+  ok: true;
+  model: string;
+  content: string;
+  analysis: MatchAnalysis;
+}
+
+export type OllamaAnalyzeResult = OllamaAnalyzeSuccess | OllamaChatFailure;
 
 function fail(error: string): OllamaChatFailure {
   return { ok: false, error };
@@ -160,6 +173,41 @@ export function buildAnalyzeMessages(systemPrompt: string, input: AnalyzeMatchIn
   ];
 }
 
+export function matchAnalysisContextFromInput(input: AnalyzeMatchInput): MatchAnalysisContext {
+  return {
+    resumeText: input.resumeText,
+    postingText: input.postingText,
+    payUnchecked: payOrUnchecked(input.compMin, input.compText) === "unchecked",
+    visaUnchecked: fieldOrUnchecked(input.visa) === "unchecked",
+  };
+}
+
+export function buildRepairUserMessage(previousReply: string): string {
+  return [
+    "The previous reply was not valid match JSON.",
+    "Return only one JSON object in the required shape.",
+    "Do not invent pay or visa when those fields were unchecked.",
+    "Do not add markdown fences, a preamble, or a score outside that object.",
+    "",
+    "Previous reply:",
+    previousReply.trim() || "(empty)",
+  ].join("\n");
+}
+
+function parsedAnalyzeSuccess(
+  chat: OllamaChatSuccess,
+  context: MatchAnalysisContext,
+): OllamaAnalyzeResult {
+  const parsed = parseMatchAnalysis(chat.content, context);
+  if (!parsed.ok) return fail(parsed.error);
+  return {
+    ok: true,
+    model: chat.model,
+    content: chat.content,
+    analysis: parsed.analysis,
+  };
+}
+
 export async function runAnalyzeMatch(
   input: AnalyzeMatchInput,
   options: {
@@ -172,14 +220,34 @@ export async function runAnalyzeMatch(
   if (!options.systemPrompt.trim()) {
     return fail("The match prompt could not be read.");
   }
-  return chatOllama(
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? OLLAMA_CHAT_TIMEOUT_MS;
+  const context = matchAnalysisContextFromInput(input);
+  const first = await chatOllama(
     {
       model: options.model,
       messages: buildAnalyzeMessages(options.systemPrompt, input),
     },
-    options.fetchImpl ?? fetch,
-    options.timeoutMs ?? OLLAMA_CHAT_TIMEOUT_MS,
+    fetchImpl,
+    timeoutMs,
   );
+  if (!first.ok) return first;
+  const parsedFirst = parsedAnalyzeSuccess(first, context);
+  if (parsedFirst.ok) return parsedFirst;
+
+  const repair = await chatOllama(
+    {
+      model: options.model ?? first.model,
+      messages: [
+        { role: "system", content: options.systemPrompt },
+        { role: "user", content: buildRepairUserMessage(first.content) },
+      ],
+    },
+    fetchImpl,
+    timeoutMs,
+  );
+  if (!repair.ok) return repair;
+  return parsedAnalyzeSuccess(repair, context);
 }
 
 function electronAnalyze(): ((input: AnalyzeMatchInput) => Promise<OllamaAnalyzeResult>) | null {
@@ -193,12 +261,19 @@ function normalizeAnalyzeResult(result: unknown): OllamaAnalyzeResult {
   if (!result || typeof result !== "object") {
     return fail("The Job IDE host returned an analyze reply this app could not read.");
   }
-  const record = result as { ok?: unknown; model?: unknown; content?: unknown; error?: unknown };
-  if (record.ok === true && typeof record.content === "string") {
+  const record = result as {
+    ok?: unknown;
+    model?: unknown;
+    content?: unknown;
+    analysis?: unknown;
+    error?: unknown;
+  };
+  if (record.ok === true && typeof record.content === "string" && isMatchAnalysis(record.analysis)) {
     return {
       ok: true,
       model: typeof record.model === "string" && record.model ? record.model : OLLAMA_DEFAULT_MODEL,
       content: record.content,
+      analysis: record.analysis,
     };
   }
   if (typeof record.error === "string" && record.error) {

@@ -71,7 +71,7 @@ curl http://127.0.0.1:11434/api/tags
 
 Job IDE checks `GET http://127.0.0.1:11434/api/tags` on boot. The desktop shell runs that check in the Electron main process. A browser session calls the same local address. A refused connection, timeout, or unreadable reply is treated as down: the rest of the app stays usable.
 
-Match chat uses `POST http://127.0.0.1:11434/api/chat` with `stream: false`. The desktop shell sends that request from Electron main. A browser session posts to the local Job IDE host, which then talks to Ollama. The renderer does not open its own Ollama chat connection. The single analyze path loads `prompts/job-match.md`, sends the resume, posting, and role fields, and returns the model text. Parsing that JSON is a later step.
+Match chat uses `POST http://127.0.0.1:11434/api/chat` with `stream: false`. The desktop shell sends that request from Electron main. A browser session posts to the local Job IDE host, which then talks to Ollama. The renderer does not open its own Ollama chat connection. The single analyze path loads `prompts/job-match.md`, sends the resume, posting, and role fields, and parses a fixed JSON schema: must-haves with met/unmet and a quote, gaps, stretch, a summary of at most three sentences, and confidence. Pay and visa stay unchecked when the posting did not list them; a reply that invents those fields is rejected. The parser tries the reply once, then one repair retry. If that still fails, Job IDE shows an error and writes no fake score.
 
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 

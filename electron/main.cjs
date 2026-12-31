@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { parseMatchAnalysis } = require("./matchAnalysis.cjs");
 
 function ledgerFile() {
   return path.join(app.getPath("userData"), "ledger.json");
@@ -180,6 +181,38 @@ async function chatOllama(messages, timeoutMs = OLLAMA_CHAT_TIMEOUT_MS) {
   }
 }
 
+function matchAnalysisContextFromInput(input) {
+  return {
+    resumeText: typeof input.resumeText === "string" ? input.resumeText : "",
+    postingText: typeof input.postingText === "string" ? input.postingText : "",
+    payUnchecked: payOrUnchecked(input.compMin, input.compText) === "unchecked",
+    visaUnchecked: fieldOrUnchecked(input.visa) === "unchecked",
+  };
+}
+
+function buildRepairUserMessage(previousReply) {
+  return [
+    "The previous reply was not valid match JSON.",
+    "Return only one JSON object in the required shape.",
+    "Do not invent pay or visa when those fields were unchecked.",
+    "Do not add markdown fences, a preamble, or a score outside that object.",
+    "",
+    "Previous reply:",
+    (typeof previousReply === "string" ? previousReply.trim() : "") || "(empty)",
+  ].join("\n");
+}
+
+function parsedAnalyzeSuccess(chat, context) {
+  const parsed = parseMatchAnalysis(chat.content, context);
+  if (!parsed.ok) return failChat(parsed.error);
+  return {
+    ok: true,
+    model: chat.model,
+    content: chat.content,
+    analysis: parsed.analysis,
+  };
+}
+
 async function analyzeMatchOnHost(input) {
   const payload = input && typeof input === "object" ? input : {};
   let systemPrompt = "";
@@ -191,10 +224,21 @@ async function analyzeMatchOnHost(input) {
   if (!systemPrompt.trim()) {
     return failChat("The match prompt could not be read.");
   }
-  return chatOllama([
+  const context = matchAnalysisContextFromInput(payload);
+  const first = await chatOllama([
     { role: "system", content: systemPrompt },
     { role: "user", content: buildAnalyzeUserMessage(payload) },
   ]);
+  if (!first.ok) return first;
+  const parsedFirst = parsedAnalyzeSuccess(first, context);
+  if (parsedFirst.ok) return parsedFirst;
+
+  const repair = await chatOllama([
+    { role: "system", content: systemPrompt },
+    { role: "user", content: buildRepairUserMessage(first.content) },
+  ]);
+  if (!repair.ok) return repair;
+  return parsedAnalyzeSuccess(repair, context);
 }
 
 function createWindow() {

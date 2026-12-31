@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.4
+current_step: P4.5
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.3"
+last_completed: "P4.4"
 ---
 
 # Job IDE relay packet
@@ -162,13 +162,13 @@ last_completed: "P4.3"
 
 ### P4.4 — Fixed analysis schema
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Enforce structured JSON: must-haves (met/unmet + quote), gaps, stretch (bool + sentence), summary (≤3 sentences), confidence. Do not invent pay/visa when unchecked. Parse with one repair retry; on failure show error, write no fake score.
 - **Checks:**
-  - [ ] Parser tests for valid, invalid, and repair paths
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] Parser tests for valid, invalid, and repair paths
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** `npx vitest run src/host/matchAnalysis.test.ts src/host/ollamaChat.test.ts --reporter=verbose` — 23 passed. Parser valid path: complete schema object; empty must-haves/gaps for insufficient inputs; sentence count 3 vs 4. Invalid path: non-JSON writes no score; missing gaps, bad status, string confidence, and a four-sentence summary are rejected; invented `$180,000` or "Visa sponsorship is available" is rejected when pay/visa are unchecked; quoting those values from the posting is allowed. Repair path: markdown fence plus preamble parses as repaired; still-invalid fenced text writes no score. Analyze host path retries once after invalid JSON and returns the parsed analysis; a second invalid reply returns `Match analysis reply was not valid JSON for the match schema.` with no `analysis` or confidence. `npm test` — 10 files, 79 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/host/matchAnalysis.ts` `parseMatchAnalysis` enforces must-haves (`met`/`unmet` + quote), gaps, stretch bool + sentence, summary ≤3 sentences, and confidence 0–1. `runAnalyzeMatch` and Electron `analyzeMatchOnHost` parse, then one repair chat retry; failure returns an error and no fake score. No Analyze match UI in this step.
 
 ### P4.5 — Analyze match UI
 

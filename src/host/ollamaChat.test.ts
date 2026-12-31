@@ -8,6 +8,7 @@ import {
   chatOllama,
   runAnalyzeMatch,
 } from "./ollamaChat";
+import { MATCH_ANALYSIS_PARSE_ERROR, type MatchAnalysis } from "./matchAnalysis";
 import { OLLAMA_DEFAULT_MODEL, OLLAMA_ORIGIN } from "./ollamaHealth";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -30,6 +31,16 @@ const sampleInput = {
   compText: "",
   visa: "unknown",
 };
+
+const validAnalysis: MatchAnalysis = {
+  mustHaves: [{ requirement: "Python", status: "met", quote: "Must have Python" }],
+  gaps: [],
+  stretch: { isStretch: false, sentence: "The resume covers the stated must-have." },
+  summary: "Python is present. Pay and visa were unchecked.",
+  confidence: 0.4,
+};
+
+const validAnalysisJson = JSON.stringify(validAnalysis);
 
 describe("chatOllama", () => {
   it("POSTs /api/chat with stream false and returns the assistant message", async () => {
@@ -153,7 +164,7 @@ describe("analyze match host path", () => {
       expect(body.messages[1]?.content).toContain("Staff Engineer");
       return jsonResponse({
         model: OLLAMA_DEFAULT_MODEL,
-        message: { role: "assistant", content: '{"confidence":0.4}' },
+        message: { role: "assistant", content: validAnalysisJson },
       });
     });
 
@@ -165,10 +176,65 @@ describe("analyze match host path", () => {
     ).resolves.toEqual({
       ok: true,
       model: OLLAMA_DEFAULT_MODEL,
-      content: '{"confidence":0.4}',
+      content: validAnalysisJson,
+      analysis: validAnalysis,
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(`${OLLAMA_ORIGIN}/api/chat`);
+  });
+
+  it("retries once to repair invalid JSON, then returns the parsed analysis", async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: { role: string; content: string }[];
+      };
+      if (fetchImpl.mock.calls.length === 1) {
+        return jsonResponse({
+          model: OLLAMA_DEFAULT_MODEL,
+          message: { role: "assistant", content: "not json" },
+        });
+      }
+      expect(body.messages[1]?.content).toContain("The previous reply was not valid match JSON.");
+      expect(body.messages[1]?.content).toContain("not json");
+      return jsonResponse({
+        model: OLLAMA_DEFAULT_MODEL,
+        message: { role: "assistant", content: validAnalysisJson },
+      });
+    });
+
+    await expect(
+      runAnalyzeMatch(sampleInput, {
+        systemPrompt: matchPrompt,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      model: OLLAMA_DEFAULT_MODEL,
+      content: validAnalysisJson,
+      analysis: validAnalysis,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns an error and no score when the repair retry is still invalid", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({
+        model: OLLAMA_DEFAULT_MODEL,
+        message: { role: "assistant", content: '{"confidence":0.9}' },
+      }),
+    );
+
+    const result = await runAnalyzeMatch(sampleInput, {
+      systemPrompt: matchPrompt,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: MATCH_ANALYSIS_PARSE_ERROR,
+    });
+    expect(result).not.toHaveProperty("analysis");
+    expect(JSON.stringify(result)).not.toMatch(/"confidence"/);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it("uses the default chat timeout constant", () => {
@@ -190,7 +256,8 @@ describe("analyzeMatch renderer path", () => {
         ollamaAnalyze: async () => ({
           ok: true,
           model: OLLAMA_DEFAULT_MODEL,
-          content: '{"summary":"advisory"}',
+          content: validAnalysisJson,
+          analysis: validAnalysis,
         }),
       },
     });
@@ -198,7 +265,8 @@ describe("analyzeMatch renderer path", () => {
       await expect(analyzeMatch(sampleInput)).resolves.toEqual({
         ok: true,
         model: OLLAMA_DEFAULT_MODEL,
-        content: '{"summary":"advisory"}',
+        content: validAnalysisJson,
+        analysis: validAnalysis,
       });
       expect(fetchImpl).not.toHaveBeenCalled();
     } finally {
@@ -216,7 +284,8 @@ describe("analyzeMatch renderer path", () => {
       return jsonResponse({
         ok: true,
         model: OLLAMA_DEFAULT_MODEL,
-        content: '{"summary":"advisory"}',
+        content: validAnalysisJson,
+        analysis: validAnalysis,
       });
     });
     vi.stubGlobal("window", {});
@@ -225,7 +294,8 @@ describe("analyzeMatch renderer path", () => {
       await expect(analyzeMatch(sampleInput)).resolves.toEqual({
         ok: true,
         model: OLLAMA_DEFAULT_MODEL,
-        content: '{"summary":"advisory"}',
+        content: validAnalysisJson,
+        analysis: validAnalysis,
       });
     } finally {
       vi.stubGlobal("window", originalWindow);
