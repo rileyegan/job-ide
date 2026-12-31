@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dateInputToIso } from "../core/dates";
-import { canSetJourneyStatus, fieldSourceFor, freshnessFor, isJourneyStatus } from "../core/ledger";
+import { canSetJourneyStatus, currentInterest, fieldSourceFor, freshnessFor, isJourneyStatus } from "../core/ledger";
 import type { RoleFactsInput, StageInput } from "../core/ledger";
 import type { Channel, JourneyStatus, LedgerEntry, Snapshot, Stage, VisaStatus } from "../core/types";
 import { formatWhen, freshnessLabel, money, statusLabel, todayInputValue } from "./format";
@@ -70,6 +70,7 @@ export function DetailColumn(props: DetailColumnProps) {
     .sort((a, b) => b.happenedAt.localeCompare(a.happenedAt));
   const freshness = freshnessFor(postings, props.now);
   const source = fieldSourceFor(postings);
+  const interest = currentInterest(props.snapshot, role.id);
 
   return (
     <aside className="detail" ref={panelRef}>
@@ -96,6 +97,7 @@ export function DetailColumn(props: DetailColumnProps) {
       <ResolutionActions
         roleId={role.id}
         status={role.status}
+        decidedAt={interest?.decidedAt ?? null}
         onResolve={(next) => props.onSetJourneyStatus(role.id, next)}
       />
 
@@ -159,10 +161,12 @@ export function DetailColumn(props: DetailColumnProps) {
 function ResolutionActions({
   roleId,
   status,
+  decidedAt,
   onResolve,
 }: {
   roleId: string;
   status: Snapshot["requisitions"][number]["status"];
+  decidedAt: string | null;
   onResolve: (next: JourneyStatus) => void;
 }) {
   const resolution = isJourneyStatus(status) ? status : null;
@@ -173,7 +177,7 @@ function ResolutionActions({
       <p className="hint">
         {locked
           ? "Application stages take over after you record what you sent."
-          : "Resolve this role without recording an application."}
+          : "Resolve this role without recording an application. The decision is saved on this machine."}
       </p>
       <div className="resolution-actions" role="group" aria-label="Interest resolution">
         {RESOLUTION_ACTIONS.map((action) => (
@@ -193,7 +197,7 @@ function ResolutionActions({
         {locked
           ? `Status: ${statusLabel(status)}.`
           : resolution
-            ? `Current decision: ${RESOLUTION_LABEL[resolution]}.`
+            ? `Current decision: ${RESOLUTION_LABEL[resolution]}${decidedAt ? ` · saved ${formatWhen(decidedAt)}` : ""}.`
             : "No interest decision yet."}
       </p>
     </section>

@@ -555,6 +555,7 @@ export function recordInterest(snapshot: Snapshot, input: InterestInput): Snapsh
       resumeVersion,
     });
   }
+  role.status = input.decision;
   return next;
 }
 

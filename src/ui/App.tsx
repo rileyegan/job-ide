@@ -10,12 +10,12 @@ import {
   emptySnapshot,
   importGreenhouse,
   parseSnapshot,
+  recordInterest,
   removeBoard,
   removeRequisition,
   search,
   setBoardEnabled,
   setConnectorEnabled,
-  setJourneyStatus,
   updateRoleFacts,
 } from "../core/ledger";
 import type { ConnectorId, Filters, Snapshot } from "../core/types";
@@ -227,7 +227,14 @@ export function App() {
           }
           onAddStage={(input) => setSnapshot((current) => addStageEvent(current, { ...input, ids: newId }))}
           onSetJourneyStatus={(requisitionId, status) =>
-            setSnapshot((current) => setJourneyStatus(current, requisitionId, status))
+            setSnapshot((current) =>
+              recordInterest(current, {
+                requisitionId,
+                decidedAt: new Date().toISOString(),
+                decision: status,
+                ids: newId,
+              }),
+            )
           }
           onRemove={(id) => {
             setSnapshot((current) => removeRequisition(current, id));

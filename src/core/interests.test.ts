@@ -60,6 +60,30 @@ describe("interest event store", () => {
       resumeVersion: "risk-v3",
     });
     expect(currentInterest(recorded, added.requisitionId)?.decision).toBe("interested");
+    expect(recorded.requisitions[0].status).toBe("interested");
+  });
+
+  it("records a detail-style interest decision with no apply ledger row and keeps it after parse", () => {
+    const added = addRole();
+    expect(added.snapshot.ledger).toHaveLength(0);
+    const decided = recordInterest(added.snapshot, {
+      requisitionId: added.requisitionId,
+      decidedAt: NOW,
+      decision: "parked",
+      ids: ids(),
+    });
+    expect(decided.ledger).toHaveLength(0);
+    expect(decided.requisitions[0].status).toBe("parked");
+    expect(currentInterest(decided, added.requisitionId)).toMatchObject({
+      requisitionId: added.requisitionId,
+      decidedAt: NOW,
+      decision: "parked",
+    });
+    const parsed = parseSnapshot(JSON.parse(JSON.stringify(decided)));
+    expect(parsed?.ledger).toHaveLength(0);
+    expect(parsed?.requisitions[0].status).toBe("parked");
+    expect(parsed?.interests).toHaveLength(1);
+    expect(parsed?.interests[0].decision).toBe("parked");
   });
 
   it("overwrites the current decision for a role instead of keeping history", () => {
@@ -95,6 +119,8 @@ describe("interest event store", () => {
       note: "Pay is too low.",
       resumeVersion: null,
     });
+    expect(passed.requisitions[0].status).toBe("passed");
+    expect(passed.ledger).toHaveLength(0);
   });
 
   it("keeps one current decision per role when two roles are decided", () => {

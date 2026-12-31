@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P2.2
+current_step: P2.3
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P2.1"
+last_completed: "P2.2"
 ---
 
 # Job IDE relay packet
@@ -98,13 +98,13 @@ last_completed: "P2.1"
 
 ### P2.2 — Wire interest UI to store
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Connect P1.3 actions to P2.1 persistence and status updates. Interest must work with no apply ledger row.
 - **Checks:**
-  - [ ] Test or code path shows interest without ledger apply entry
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] Test or code path shows interest without ledger apply entry
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** `npx vitest run src/core/interests.test.ts --reporter=verbose` — 9 passed, including "records a detail-style interest decision with no apply ledger row and keeps it after parse": `recordInterest` writes `interests[]`, sets journey status, leaves `ledger` empty, and `parseSnapshot` keeps that decision. `npm test` — 7 files, 48 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/ui/App.tsx` detail actions call `recordInterest` (not `setJourneyStatus` alone). `recordInterest` now also sets `role.status` to the decision so summary counts stay in sync. `src/ui/DetailColumn.tsx` shows the saved `decidedAt` from `currentInterest`. Browser check at http://127.0.0.1:5173/: Acme / Staff Engineer Interested with no apply row; Applied stayed 0; reload kept Interested and "saved Dec 31, 2026"; Maybe later then Not for me persisted after a second reload with Applied still 0.
 
 ### P2.3 — Apply submission remains manual
 
