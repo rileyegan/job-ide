@@ -113,6 +113,15 @@ export interface LedgerEntry {
   createdAt: string;
 }
 
+export interface InterestEvent {
+  id: string;
+  requisitionId: string;
+  decidedAt: string;
+  decision: JourneyStatus;
+  note: string;
+  resumeVersion: string | null;
+}
+
 export interface StageEvent {
   id: string;
   requisitionId: string;
@@ -135,6 +144,7 @@ export interface Snapshot {
   postings: Posting[];
   ledger: LedgerEntry[];
   stages: StageEvent[];
+  interests: InterestEvent[];
   boards: GreenhouseBoard[];
   connectors: ConnectorSetting[];
 }

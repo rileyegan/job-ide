@@ -9,6 +9,7 @@ import type {
   ConnectorId,
   Filters,
   Freshness,
+  InterestEvent,
   JourneyStatus,
   LedgerEntry,
   Posting,
@@ -60,6 +61,7 @@ export function emptySnapshot(): Snapshot {
     postings: [],
     ledger: [],
     stages: [],
+    interests: [],
     boards: [],
     connectors: [
       { id: "manual", enabled: true },
@@ -69,12 +71,75 @@ export function emptySnapshot(): Snapshot {
   };
 }
 
+const INTEREST_DECISIONS = new Set<JourneyStatus>(["interested", "passed", "parked"]);
+
+function parseInterestEvent(raw: unknown): InterestEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const event = raw as Record<string, unknown>;
+  if (typeof event.id !== "string" || !event.id) return null;
+  if (typeof event.requisitionId !== "string" || !event.requisitionId) return null;
+  if (typeof event.decidedAt !== "string" || !event.decidedAt) return null;
+  if (typeof event.decision !== "string" || !INTEREST_DECISIONS.has(event.decision as JourneyStatus)) return null;
+  if (event.note != null && typeof event.note !== "string") return null;
+  if (event.resumeVersion != null && typeof event.resumeVersion !== "string") return null;
+  const resumeVersion = typeof event.resumeVersion === "string" ? event.resumeVersion.trim() : "";
+  return {
+    id: event.id,
+    requisitionId: event.requisitionId,
+    decidedAt: event.decidedAt,
+    decision: event.decision as JourneyStatus,
+    note: typeof event.note === "string" ? event.note : "",
+    resumeVersion: resumeVersion || null,
+  };
+}
+
+function collapseCurrentInterests(events: InterestEvent[]): InterestEvent[] {
+  const current = new Map<string, InterestEvent>();
+  for (const event of events) {
+    const previous = current.get(event.requisitionId);
+    if (!previous) {
+      current.set(event.requisitionId, event);
+      continue;
+    }
+    const byTime = event.decidedAt.localeCompare(previous.decidedAt);
+    if (byTime > 0 || (byTime === 0 && event.id.localeCompare(previous.id) >= 0)) {
+      current.set(event.requisitionId, event);
+    }
+  }
+  return [...current.values()];
+}
+
+function backfillInterestsFromJourney(snapshot: Snapshot): void {
+  const recorded = new Set(snapshot.interests.map((event) => event.requisitionId));
+  for (const role of snapshot.requisitions) {
+    if (!isJourneyStatus(role.status) || recorded.has(role.id)) continue;
+    snapshot.interests.push({
+      id: `interest:${role.id}`,
+      requisitionId: role.id,
+      decidedAt: role.lastSeenAt || role.firstSeenAt,
+      decision: role.status,
+      note: "",
+      resumeVersion: null,
+    });
+    recorded.add(role.id);
+  }
+}
+
 export function parseSnapshot(raw: unknown): Snapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
   if (record.version !== SNAPSHOT_VERSION) return null;
   for (const key of ["companies", "requisitions", "postings", "ledger", "stages", "boards", "connectors"]) {
     if (!Array.isArray(record[key])) return null;
+  }
+  if (record.interests != null && !Array.isArray(record.interests)) return null;
+  const parsedInterests: InterestEvent[] = [];
+  if (Array.isArray(record.interests)) {
+    for (const item of record.interests) {
+      const event = parseInterestEvent(item);
+      if (!event) return null;
+      parsedInterests.push(event);
+    }
   }
   const connectors = record.connectors as { id?: unknown; enabled?: unknown }[];
   const ids = new Set(connectors.map((item) => item.id));
@@ -83,7 +148,10 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   if (!ids.has("ashby")) {
     connectors.push({ id: "ashby", enabled: true });
   }
-  return raw as Snapshot;
+  const snapshot = raw as Snapshot;
+  snapshot.interests = collapseCurrentInterests(parsedInterests);
+  backfillInterestsFromJourney(snapshot);
+  return snapshot;
 }
 
 function cloneSnapshot(snapshot: Snapshot): Snapshot {
@@ -447,6 +515,49 @@ export function setJourneyStatus(snapshot: Snapshot, requisitionId: string, stat
   return next;
 }
 
+export interface InterestInput {
+  requisitionId: string;
+  decidedAt: string;
+  decision: JourneyStatus;
+  note?: string;
+  resumeVersion?: string | null;
+  ids: IdSource;
+}
+
+export function currentInterest(snapshot: Snapshot, requisitionId: string): InterestEvent | null {
+  return snapshot.interests.find((event) => event.requisitionId === requisitionId) ?? null;
+}
+
+export function recordInterest(snapshot: Snapshot, input: InterestInput): Snapshot {
+  if (!INTEREST_DECISIONS.has(input.decision)) throw new Error("Interest decision must be interested, passed, or parked.");
+  if (!input.decidedAt.trim()) throw new Error("Interest decisions need a decided-at time.");
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  if (!canSetJourneyStatus(role.status)) {
+    throw new Error("Interest can be set only before an application is recorded.");
+  }
+  const note = input.note?.trim() ?? "";
+  const resumeVersion = input.resumeVersion?.trim() ? input.resumeVersion.trim() : null;
+  const existing = next.interests.find((event) => event.requisitionId === role.id);
+  if (existing) {
+    existing.decidedAt = input.decidedAt;
+    existing.decision = input.decision;
+    existing.note = note;
+    existing.resumeVersion = resumeVersion;
+  } else {
+    next.interests.push({
+      id: input.ids(),
+      requisitionId: role.id,
+      decidedAt: input.decidedAt,
+      decision: input.decision,
+      note,
+      resumeVersion,
+    });
+  }
+  return next;
+}
+
 export interface LedgerInput {
   requisitionId: string;
   appliedAt: string;
@@ -519,6 +630,7 @@ export function removeRequisition(snapshot: Snapshot, requisitionId: string): Sn
   next.postings = next.postings.filter((item) => item.requisitionId !== requisitionId);
   next.ledger = next.ledger.filter((item) => item.requisitionId !== requisitionId);
   next.stages = next.stages.filter((item) => item.requisitionId !== requisitionId);
+  next.interests = next.interests.filter((item) => item.requisitionId !== requisitionId);
   const companyStillUsed = next.requisitions.some((item) => item.companyId === role.companyId);
   if (!companyStillUsed) next.companies = next.companies.filter((item) => item.id !== role.companyId);
   return next;
