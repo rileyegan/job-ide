@@ -160,6 +160,19 @@ export interface InterestEvent {
 
 export type DecisionKind = JourneyStatus | "applied";
 
+export type ImmediateMatchLabel = "passed" | "interested" | "applied";
+
+export type DelayedMatchLabel =
+  | "replied"
+  | "interviewing"
+  | "offer"
+  | "rejected"
+  | "ghosted"
+  | "closed"
+  | "withdrawn";
+
+export type MatchLabel = ImmediateMatchLabel | DelayedMatchLabel;
+
 export interface FrozenConnectors {
   sources: ConnectorId[];
   enabled: ConnectorId[];
@@ -186,7 +199,17 @@ export interface DecisionSnapshot {
   requisitionId: string;
   decidedAt: string;
   kind: DecisionKind;
+  label: ImmediateMatchLabel | null;
   features: FrozenDecisionFeatures;
+}
+
+export interface DelayedLabelEvent {
+  id: string;
+  requisitionId: string;
+  labeledAt: string;
+  label: DelayedMatchLabel;
+  stage: Stage;
+  decisionId: string | null;
 }
 
 export interface StageEvent {
@@ -213,6 +236,7 @@ export interface Snapshot {
   stages: StageEvent[];
   interests: InterestEvent[];
   decisions: DecisionSnapshot[];
+  delayedLabels: DelayedLabelEvent[];
   boards: GreenhouseBoard[];
   connectors: ConnectorSetting[];
   resumeSource: ResumeSource;

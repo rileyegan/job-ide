@@ -5,15 +5,23 @@ import { locationKey, nameKey, titleKey } from "./normalize";
 import { buildPlan, EMPTY_FILTERS } from "./plan";
 import { validateMatchAnalysis } from "../host/matchAnalysis";
 import { defaultResumeSource, normalizeResumeSource, parseResumeSource } from "./resumeSource";
+import {
+  delayedMatchLabelForStage,
+  isDelayedMatchLabel,
+  matchLabelForDecisionKind,
+} from "./labels";
 import type {
   Channel,
   Company,
   ConnectorId,
   DecisionKind,
   DecisionSnapshot,
+  DelayedLabelEvent,
+  DelayedMatchLabel,
   Filters,
   Freshness,
   FrozenDecisionFeatures,
+  ImmediateMatchLabel,
   InterestEvent,
   JourneyStatus,
   LedgerEntry,
@@ -70,6 +78,7 @@ export function emptySnapshot(): Snapshot {
     stages: [],
     interests: [],
     decisions: [],
+    delayedLabels: [],
     boards: [],
     connectors: [
       { id: "manual", enabled: true },
@@ -143,6 +152,7 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   }
   if (record.interests != null && !Array.isArray(record.interests)) return null;
   if (record.decisions != null && !Array.isArray(record.decisions)) return null;
+  if (record.delayedLabels != null && !Array.isArray(record.delayedLabels)) return null;
   const parsedInterests: InterestEvent[] = [];
   if (Array.isArray(record.interests)) {
     for (const item of record.interests) {
@@ -170,6 +180,17 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
     }
   }
   snapshot.decisions = parsedDecisions;
+  if (Array.isArray(record.delayedLabels)) {
+    const parsedDelayed: DelayedLabelEvent[] = [];
+    for (const item of record.delayedLabels) {
+      const event = parseDelayedLabelEvent(item);
+      if (!event) return null;
+      parsedDelayed.push(event);
+    }
+    snapshot.delayedLabels = parsedDelayed;
+  } else {
+    snapshot.delayedLabels = backfillDelayedLabelsFromStages(snapshot);
+  }
   snapshot.resumeSource = parseResumeSource(record.resumeSource);
   for (const role of snapshot.requisitions) {
     if (!role || typeof role !== "object") continue;
@@ -204,6 +225,7 @@ function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
 function cloneSnapshot(snapshot: Snapshot): Snapshot {
   const next = structuredClone(snapshot);
   if (!Array.isArray(next.decisions)) next.decisions = [];
+  if (!Array.isArray(next.delayedLabels)) next.delayedLabels = [];
   return next;
 }
 
@@ -299,6 +321,25 @@ function parseFrozenFeatures(raw: unknown): FrozenDecisionFeatures | null {
   };
 }
 
+const STAGES = new Set<Stage>([
+  "applied",
+  "reply",
+  "screen",
+  "loop",
+  "offer",
+  "rejected",
+  "ghosted",
+  "closed",
+  "withdrawn",
+]);
+
+function parseImmediateLabel(raw: unknown, kind: DecisionKind): ImmediateMatchLabel | null | undefined {
+  const derived = matchLabelForDecisionKind(kind);
+  if (raw == null) return derived;
+  if (raw === derived) return derived;
+  return undefined;
+}
+
 function parseDecisionSnapshot(raw: unknown): DecisionSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
@@ -306,15 +347,70 @@ function parseDecisionSnapshot(raw: unknown): DecisionSnapshot | null {
   if (typeof record.requisitionId !== "string" || !record.requisitionId) return null;
   if (typeof record.decidedAt !== "string" || !record.decidedAt) return null;
   if (typeof record.kind !== "string" || !DECISION_KINDS.has(record.kind as DecisionKind)) return null;
+  const kind = record.kind as DecisionKind;
+  const label = parseImmediateLabel(record.label, kind);
+  if (label === undefined) return null;
   const features = parseFrozenFeatures(record.features);
   if (!features) return null;
   return {
     id: record.id,
     requisitionId: record.requisitionId,
     decidedAt: record.decidedAt,
-    kind: record.kind as DecisionKind,
+    kind,
+    label,
     features,
   };
+}
+
+function parseDelayedLabelEvent(raw: unknown): DelayedLabelEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== "string" || !record.id) return null;
+  if (typeof record.requisitionId !== "string" || !record.requisitionId) return null;
+  if (typeof record.labeledAt !== "string" || !record.labeledAt) return null;
+  if (typeof record.label !== "string" || !isDelayedMatchLabel(record.label)) return null;
+  if (typeof record.stage !== "string" || !STAGES.has(record.stage as Stage)) return null;
+  const stage = record.stage as Stage;
+  if (delayedMatchLabelForStage(stage) !== record.label) return null;
+  if (record.decisionId != null && typeof record.decisionId !== "string") return null;
+  const decisionId = typeof record.decisionId === "string" && record.decisionId.trim() ? record.decisionId.trim() : null;
+  return {
+    id: record.id,
+    requisitionId: record.requisitionId,
+    labeledAt: record.labeledAt,
+    label: record.label as DelayedMatchLabel,
+    stage,
+    decisionId,
+  };
+}
+
+function latestAppliedDecisionId(snapshot: Snapshot, requisitionId: string): string | null {
+  const applied = snapshot.decisions.filter(
+    (item) => item.requisitionId === requisitionId && item.kind === "applied",
+  );
+  return applied.length > 0 ? applied[applied.length - 1]?.id ?? null : null;
+}
+
+function delayedLabelFromStage(snapshot: Snapshot, event: StageEvent): DelayedLabelEvent | null {
+  const label = delayedMatchLabelForStage(event.stage);
+  if (!label) return null;
+  return {
+    id: `delayed:${event.id}`,
+    requisitionId: event.requisitionId,
+    labeledAt: event.happenedAt,
+    label,
+    stage: event.stage,
+    decisionId: latestAppliedDecisionId(snapshot, event.requisitionId),
+  };
+}
+
+function backfillDelayedLabelsFromStages(snapshot: Snapshot): DelayedLabelEvent[] {
+  const events: DelayedLabelEvent[] = [];
+  for (const stage of snapshot.stages) {
+    const labeled = delayedLabelFromStage(snapshot, stage);
+    if (labeled) events.push(labeled);
+  }
+  return events;
 }
 
 function postingConnectors(snapshot: Snapshot, requisitionId: string): ConnectorId[] {
@@ -349,6 +445,7 @@ function freezeDecision(
     requisitionId: role.id,
     decidedAt: input.decidedAt,
     kind: input.kind,
+    label: matchLabelForDecisionKind(input.kind),
     features: {
       title: role.title,
       company: company?.name ?? "",
@@ -883,6 +980,11 @@ export function addStageEvent(snapshot: Snapshot, input: StageInput): Snapshot {
   };
   next.stages.push(event);
   role.status = statusFromStages(next.stages.filter((item) => item.requisitionId === role.id));
+  const delayed = delayedLabelFromStage(next, event);
+  if (delayed) {
+    delayed.id = input.ids();
+    next.delayedLabels.push(delayed);
+  }
   return next;
 }
 
@@ -906,6 +1008,7 @@ export function removeRequisition(snapshot: Snapshot, requisitionId: string): Sn
   next.stages = next.stages.filter((item) => item.requisitionId !== requisitionId);
   next.interests = next.interests.filter((item) => item.requisitionId !== requisitionId);
   next.decisions = next.decisions.filter((item) => item.requisitionId !== requisitionId);
+  next.delayedLabels = next.delayedLabels.filter((item) => item.requisitionId !== requisitionId);
   const companyStillUsed = next.requisitions.some((item) => item.companyId === role.companyId);
   if (!companyStillUsed) next.companies = next.companies.filter((item) => item.id !== role.companyId);
   return next;

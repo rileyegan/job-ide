@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P3.2
+current_step: P3.3
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P3.1"
+last_completed: "P3.2"
 ---
 
 # Job IDE relay packet
@@ -216,12 +216,12 @@ last_completed: "P3.1"
 
 ### P3.2 — Label set
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Labels: `passed`, `interested`, `applied`, plus later stage outcomes as delayed labels. Document mapping in README.
 - **Checks:**
-  - [ ] Label enum/docs match implementation
-  - [ ] `npm test` passes
-- **Evidence:** _(empty until run)_
+  - [x] Label enum/docs match implementation
+  - [x] `npm test` passes
+- **Evidence:** `npx vitest run src/core/labels.test.ts --reporter=verbose` — 4 passed: `MATCH_LABELS` is `passed`, `interested`, `applied`, `replied`, `interviewing`, `offer`, `rejected`, `ghosted`, `closed`, `withdrawn`; README **Decision labels** names that set and the mapping table (Not for me → `passed`, Interested → `interested`, Apply send → `applied`, Maybe later/`parked` is not a matching label, Stage Reply → `replied`, Screen or Loop → `interviewing`, Offer/Rejected/Ghosted/Closed/Withdrawn → those delayed labels); `recordInterest` writes immediate labels `interested` and `passed` and `null` for `parked`; `addLedgerEntry` writes `applied`; later stages append `delayedLabels[]` on the latest applied decision; parse derives a missing decision `label` from `kind` and backfills missing `delayedLabels` from stages. `npm test` — 17 files, 109 passed, 2 skipped (live boards and live Ollama). Extra: `npm run typecheck` — `tsc --noEmit` exit 0. README section **Decision labels** documents the mapping. `SNAPSHOT_VERSION` stays 1.
 
 ### P3.3 — Local export
 

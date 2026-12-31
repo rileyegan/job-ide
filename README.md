@@ -20,9 +20,31 @@ Interest and apply are two different writes.
 
 Saved ledgers use snapshot version `1` (`SNAPSHOT_VERSION`). Job IDE loads version `1` only. A file with any other version is left unchanged, and the splash says the ledger is not version 1.
 
-Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. A missing `decisions` array is treated as empty. A missing `resumeSource` loads as the default active resume path `~/Documents/resume.txt`. There is no version-`2` migrate step.
+Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. A missing `decisions` array is treated as empty. A missing `delayedLabels` array is backfilled from saved application stages. A missing `resumeSource` loads as the default active resume path `~/Documents/resume.txt`. There is no version-`2` migrate step.
 
 When you record Interested, Not for me, Maybe later, or an apply send, Job IDE freezes a decision snapshot of the role at that moment: title, company, location, remote, department, pay fields, freshness, connectors, active filters, resume version, and last analysis id if any. Later edits to the role do not rewrite that frozen copy.
+
+## Decision labels
+
+Matching uses a fixed label set: `passed`, `interested`, `applied`, plus later stage outcomes as delayed labels.
+
+Immediate labels are written when you decide or apply. Delayed labels are written later, when you record an application stage. Maybe later (`parked`) is a journey hold, not a matching label.
+
+| Source | Label | Timing |
+| --- | --- | --- |
+| Not for me (`passed`) | `passed` | immediate |
+| Interested (`interested`) | `interested` | immediate |
+| Apply send | `applied` | immediate |
+| Maybe later (`parked`) | none | not a matching label |
+| Stage Reply | `replied` | delayed |
+| Stage Screen or Loop | `interviewing` | delayed |
+| Stage Offer | `offer` | delayed |
+| Stage Rejected | `rejected` | delayed |
+| Stage Ghosted | `ghosted` | delayed |
+| Stage Closed | `closed` | delayed |
+| Stage Withdrawn | `withdrawn` | delayed |
+
+The delayed label set is `replied`, `interviewing`, `offer`, `rejected`, `ghosted`, `closed`, and `withdrawn`. A delayed label stays attached to the latest `applied` decision for that role when one exists. Older version-`1` files that stored decisions without a `label` field derive the immediate label from the decision kind. Older files with stages and no `delayedLabels` array backfill those delayed labels from the stages.
 
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 
