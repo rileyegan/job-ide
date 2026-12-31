@@ -43,7 +43,7 @@ export function DetailColumn(props: DetailColumnProps) {
     return (
       <aside className="detail empty" ref={panelRef}>
         <h2>Role</h2>
-        <p>Select a role to record what you sent and what happened after.</p>
+        <p>Select a role from the results to review it. Recording an application comes after you have looked at the posting.</p>
       </aside>
     );
   }

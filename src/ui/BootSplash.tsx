@@ -37,6 +37,7 @@ export function BootSplash({
         </dl>
       ) : null}
       {!loading && !error && snapshot == null ? <p>No saved ledger on this machine yet.</p> : null}
+      {!loading && !error ? <p>Continue to filter, fetch, and triage roles.</p> : null}
       {!loading && !error ? (
         <button type="button" onClick={onContinue}>
           Continue

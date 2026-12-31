@@ -39,6 +39,10 @@ export function QueryColumn({
 
   return (
     <main className="query">
+      <header className="session-lead">
+        <h2>Discover roles</h2>
+        <p>Filter saved roles, fetch boards, then open a result to triage it. Connector setup is optional after the first session.</p>
+      </header>
       <form onSubmit={submit} className="filters">
         <label>
           Title
@@ -150,6 +154,9 @@ export function QueryColumn({
             {result.hiddenBecauseDisabled}{" "}
             {result.hiddenBecauseDisabled === 1 ? "role is" : "roles are"} hidden because that connector is off.
           </p>
+        ) : null}
+        {result.hits.length === 0 ? (
+          <p className="hint">No roles match these filters. Adjust the query or run a fetch. Open Setup only if a board slug is missing.</p>
         ) : null}
         <ul className="role-list">
           {result.hits.map((hit) => (

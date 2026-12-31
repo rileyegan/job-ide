@@ -98,6 +98,16 @@ h3 {
   border-bottom: 1px solid var(--line);
 }
 
+.topbar-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.setup-toggle.open {
+  border-color: var(--approx);
+}
+
 .wordmark {
   font-size: 1.15rem;
   letter-spacing: 0.04em;
@@ -115,9 +125,24 @@ h3 {
 
 .workspace {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 340px;
   min-height: 0;
   height: calc(100vh - 64px);
+}
+
+.workspace.setup-open {
+  grid-template-columns: 280px minmax(0, 1fr) 340px;
+}
+
+.session-lead {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+}
+
+.session-lead p {
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 .rail, .query, .detail {

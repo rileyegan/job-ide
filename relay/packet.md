@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P1.2
+current_step: P1.3
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P1.1"
+last_completed: "P1.2"
 ---
 
 # Job IDE relay packet
@@ -43,13 +43,13 @@ last_completed: "P1.1"
 
 ### P1.2 — Primary path after boot
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** After ready, land on the discovery path (Query → results → Detail). Treat Connectors as setup, not the default home. Adjust copy so the first job of the session is filter/fetch/triage, not connector admin.
 - **Checks:**
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] README notes the post-boot primary path in one short paragraph
-- **Evidence:** _(empty until run)_
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+  - [x] README notes the post-boot primary path in one short paragraph
+- **Evidence:** `npm test` — 4 files, 26 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. README paragraph: after the boot splash, Job IDE opens the discovery path (query filters, fetch, then a role from the results); connector setup stays behind Setup. `src/ui/App.tsx` defaults `setupOpen` to false, so Continue lands on Query and Detail; `ConnectorsColumn` mounts only when Setup is open. Query copy leads with filter/fetch/triage. Browser check at http://127.0.0.1:5173/: splash Continue showed Discover roles, filters, results, and Role without the connectors rail; Setup opened and closed the rail; reload returned to the same discovery landing.
 
 ### P1.3 — Role resolution end state (UI)
 

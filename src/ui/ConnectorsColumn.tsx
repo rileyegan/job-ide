@@ -72,7 +72,11 @@ export function ConnectorsColumn({
   }
 
   return (
-    <aside className="rail">
+    <aside className="rail" id="connector-setup">
+      <section>
+        <h2>Setup</h2>
+        <p className="hint">Connectors and board slugs live here. The session starts on query, fetch, and triage.</p>
+      </section>
       <section>
         <h2>Connectors</h2>
         <ul className="toggle-list">

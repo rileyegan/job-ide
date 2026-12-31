@@ -41,6 +41,7 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [runNote, setRunNote] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,30 +165,43 @@ export function App() {
           <p className="wordmark">Job IDE</p>
           <p className="where">{where}</p>
         </div>
-        <p className="counts">
-          {snapshot.requisitions.length} saved
-          {saveError ? <span className="error"> {saveError}</span> : null}
-        </p>
+        <div className="topbar-actions">
+          <p className="counts">
+            {snapshot.requisitions.length} saved
+            {saveError ? <span className="error"> {saveError}</span> : null}
+          </p>
+          <button
+            type="button"
+            className={setupOpen ? "setup-toggle open" : "setup-toggle"}
+            aria-pressed={setupOpen}
+            aria-controls="connector-setup"
+            onClick={() => setSetupOpen((open) => !open)}
+          >
+            {setupOpen ? "Close setup" : "Setup"}
+          </button>
+        </div>
       </header>
-      <div className="workspace">
-        <ConnectorsColumn
-          snapshot={snapshot}
-          onToggleConnector={(id: ConnectorId, enabled) => setSnapshot((current) => setConnectorEnabled(current, id, enabled))}
-          onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
-          onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
-          onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
-          onAddManual={(input) => {
-            let selected = "";
-            const stamped = new Date().toISOString();
-            setSnapshot((current) => {
-              const added = addManual(current, { ...input, ids: newId, now: stamped });
-              selected = added.requisitionId;
-              return added.snapshot;
-            });
-            setSelectedId(selected);
-            setNow(stamped);
-          }}
-        />
+      <div className={setupOpen ? "workspace setup-open" : "workspace"}>
+        {setupOpen ? (
+          <ConnectorsColumn
+            snapshot={snapshot}
+            onToggleConnector={(id: ConnectorId, enabled) => setSnapshot((current) => setConnectorEnabled(current, id, enabled))}
+            onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
+            onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
+            onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
+            onAddManual={(input) => {
+              let selected = "";
+              const stamped = new Date().toISOString();
+              setSnapshot((current) => {
+                const added = addManual(current, { ...input, ids: newId, now: stamped });
+                selected = added.requisitionId;
+                return added.snapshot;
+              });
+              setSelectedId(selected);
+              setNow(stamped);
+            }}
+          />
+        ) : null}
         <QueryColumn
           filters={filters}
           onChange={setFilters}
