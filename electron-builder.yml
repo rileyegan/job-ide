@@ -5,6 +5,7 @@ directories:
 files:
   - dist/**
   - electron/**
+  - prompts/**
   - package.json
 mac:
   category: public.app-category.productivity

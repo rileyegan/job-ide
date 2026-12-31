@@ -6,8 +6,11 @@ export type RemotePolicy = "remote" | "hybrid" | "onsite" | "unknown";
 
 export type VisaStatus = "unknown" | "listed" | "not_listed";
 
+export type JourneyStatus = "interested" | "passed" | "parked";
+
 export type ReqStatus =
   | "open"
+  | JourneyStatus
   | "applied"
   | "replied"
   | "interviewing"
@@ -80,6 +83,42 @@ export interface Requisition {
   notes: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  lastAnalysis?: StoredMatchAnalysis | null;
+}
+
+export type MustHaveStatus = "met" | "unmet";
+
+export interface MatchMustHave {
+  requirement: string;
+  status: MustHaveStatus;
+  quote: string;
+}
+
+export interface MatchStretch {
+  isStretch: boolean;
+  sentence: string;
+}
+
+export interface MatchAnalysis {
+  mustHaves: MatchMustHave[];
+  gaps: string[];
+  stretch: MatchStretch;
+  summary: string;
+  confidence: number;
+}
+
+export interface StoredMatchAnalysis {
+  id: string;
+  analyzedAt: string;
+  model: string;
+  analysis: MatchAnalysis;
+  resumeVersion: string | null;
+  resumePath: string;
+}
+
+export interface ResumeSource {
+  path: string;
+  version: string;
 }
 
 export interface Posting {
@@ -110,6 +149,69 @@ export interface LedgerEntry {
   createdAt: string;
 }
 
+export interface InterestEvent {
+  id: string;
+  requisitionId: string;
+  decidedAt: string;
+  decision: JourneyStatus;
+  note: string;
+  resumeVersion: string | null;
+}
+
+export type DecisionKind = JourneyStatus | "applied";
+
+export type ImmediateMatchLabel = "passed" | "interested" | "applied";
+
+export type DelayedMatchLabel =
+  | "replied"
+  | "interviewing"
+  | "offer"
+  | "rejected"
+  | "ghosted"
+  | "closed"
+  | "withdrawn";
+
+export type MatchLabel = ImmediateMatchLabel | DelayedMatchLabel;
+
+export interface FrozenConnectors {
+  sources: ConnectorId[];
+  enabled: ConnectorId[];
+}
+
+export interface FrozenDecisionFeatures {
+  title: string;
+  company: string;
+  location: string;
+  remote: RemotePolicy;
+  department: string;
+  compMin: number | null;
+  compText: string;
+  visa: VisaStatus;
+  freshness: Freshness;
+  connectors: FrozenConnectors;
+  filters: Filters;
+  resumeVersion: string | null;
+  lastAnalysisId: string | null;
+}
+
+export interface DecisionSnapshot {
+  id: string;
+  requisitionId: string;
+  decidedAt: string;
+  kind: DecisionKind;
+  label: ImmediateMatchLabel | null;
+  features: FrozenDecisionFeatures;
+}
+
+export interface DelayedLabelEvent {
+  id: string;
+  requisitionId: string;
+  labeledAt: string;
+  label: DelayedMatchLabel;
+  stage: Stage;
+  decisionId: string | null;
+}
+
 export interface StageEvent {
   id: string;
   requisitionId: string;
@@ -132,8 +234,12 @@ export interface Snapshot {
   postings: Posting[];
   ledger: LedgerEntry[];
   stages: StageEvent[];
+  interests: InterestEvent[];
+  decisions: DecisionSnapshot[];
+  delayedLabels: DelayedLabelEvent[];
   boards: GreenhouseBoard[];
   connectors: ConnectorSetting[];
+  resumeSource: ResumeSource;
 }
 
 export interface ParityClause {

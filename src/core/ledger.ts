@@ -2,14 +2,30 @@ import { daysBetween } from "./dates";
 import type { ParsedGreenhouseJob } from "./greenhouse";
 import { assertBoardToken } from "./greenhouse";
 import { locationKey, nameKey, titleKey } from "./normalize";
-import { buildPlan } from "./plan";
+import { buildPlan, EMPTY_FILTERS } from "./plan";
+import { validateMatchAnalysis } from "../host/matchAnalysis";
+import { defaultResumeSource, normalizeResumeSource, parseResumeSource } from "./resumeSource";
+import {
+  delayedMatchLabelForStage,
+  isDelayedMatchLabel,
+  matchLabelForDecisionKind,
+} from "./labels";
 import type {
   Channel,
   Company,
   ConnectorId,
+  DecisionKind,
+  DecisionSnapshot,
+  DelayedLabelEvent,
+  DelayedMatchLabel,
   Filters,
   Freshness,
+  FrozenDecisionFeatures,
+  ImmediateMatchLabel,
+  InterestEvent,
+  JourneyStatus,
   LedgerEntry,
+  MatchAnalysis,
   Posting,
   RemotePolicy,
   ReqStatus,
@@ -19,6 +35,7 @@ import type {
   Snapshot,
   Stage,
   StageEvent,
+  StoredMatchAnalysis,
   VisaStatus,
 } from "./types";
 import { SNAPSHOT_VERSION } from "./types";
@@ -41,6 +58,16 @@ const STAGE_STATUS: Record<Stage, ReqStatus> = {
 
 const REPLY_STAGES = new Set<Stage>(["reply", "screen", "loop", "offer", "rejected"]);
 
+const JOURNEY_STATUSES = new Set<ReqStatus>(["interested", "passed", "parked"]);
+
+export function isJourneyStatus(status: ReqStatus): status is JourneyStatus {
+  return JOURNEY_STATUSES.has(status);
+}
+
+export function canSetJourneyStatus(status: ReqStatus): boolean {
+  return status === "open" || isJourneyStatus(status);
+}
+
 export function emptySnapshot(): Snapshot {
   return {
     version: SNAPSHOT_VERSION,
@@ -49,13 +76,71 @@ export function emptySnapshot(): Snapshot {
     postings: [],
     ledger: [],
     stages: [],
+    interests: [],
+    decisions: [],
+    delayedLabels: [],
     boards: [],
     connectors: [
       { id: "manual", enabled: true },
       { id: "greenhouse", enabled: true },
       { id: "ashby", enabled: true },
     ],
+    resumeSource: defaultResumeSource(),
   };
+}
+
+const INTEREST_DECISIONS = new Set<JourneyStatus>(["interested", "passed", "parked"]);
+
+function parseInterestEvent(raw: unknown): InterestEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const event = raw as Record<string, unknown>;
+  if (typeof event.id !== "string" || !event.id) return null;
+  if (typeof event.requisitionId !== "string" || !event.requisitionId) return null;
+  if (typeof event.decidedAt !== "string" || !event.decidedAt) return null;
+  if (typeof event.decision !== "string" || !INTEREST_DECISIONS.has(event.decision as JourneyStatus)) return null;
+  if (event.note != null && typeof event.note !== "string") return null;
+  if (event.resumeVersion != null && typeof event.resumeVersion !== "string") return null;
+  const resumeVersion = typeof event.resumeVersion === "string" ? event.resumeVersion.trim() : "";
+  return {
+    id: event.id,
+    requisitionId: event.requisitionId,
+    decidedAt: event.decidedAt,
+    decision: event.decision as JourneyStatus,
+    note: typeof event.note === "string" ? event.note : "",
+    resumeVersion: resumeVersion || null,
+  };
+}
+
+function collapseCurrentInterests(events: InterestEvent[]): InterestEvent[] {
+  const current = new Map<string, InterestEvent>();
+  for (const event of events) {
+    const previous = current.get(event.requisitionId);
+    if (!previous) {
+      current.set(event.requisitionId, event);
+      continue;
+    }
+    const byTime = event.decidedAt.localeCompare(previous.decidedAt);
+    if (byTime > 0 || (byTime === 0 && event.id.localeCompare(previous.id) >= 0)) {
+      current.set(event.requisitionId, event);
+    }
+  }
+  return [...current.values()];
+}
+
+function backfillInterestsFromJourney(snapshot: Snapshot): void {
+  const recorded = new Set(snapshot.interests.map((event) => event.requisitionId));
+  for (const role of snapshot.requisitions) {
+    if (!isJourneyStatus(role.status) || recorded.has(role.id)) continue;
+    snapshot.interests.push({
+      id: `interest:${role.id}`,
+      requisitionId: role.id,
+      decidedAt: role.lastSeenAt || role.firstSeenAt,
+      decision: role.status,
+      note: "",
+      resumeVersion: null,
+    });
+    recorded.add(role.id);
+  }
 }
 
 export function parseSnapshot(raw: unknown): Snapshot | null {
@@ -65,6 +150,17 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   for (const key of ["companies", "requisitions", "postings", "ledger", "stages", "boards", "connectors"]) {
     if (!Array.isArray(record[key])) return null;
   }
+  if (record.interests != null && !Array.isArray(record.interests)) return null;
+  if (record.decisions != null && !Array.isArray(record.decisions)) return null;
+  if (record.delayedLabels != null && !Array.isArray(record.delayedLabels)) return null;
+  const parsedInterests: InterestEvent[] = [];
+  if (Array.isArray(record.interests)) {
+    for (const item of record.interests) {
+      const event = parseInterestEvent(item);
+      if (!event) return null;
+      parsedInterests.push(event);
+    }
+  }
   const connectors = record.connectors as { id?: unknown; enabled?: unknown }[];
   const ids = new Set(connectors.map((item) => item.id));
   if (!ids.has("manual") || !ids.has("greenhouse")) return null;
@@ -72,11 +168,303 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   if (!ids.has("ashby")) {
     connectors.push({ id: "ashby", enabled: true });
   }
-  return raw as Snapshot;
+  const snapshot = raw as Snapshot;
+  snapshot.interests = collapseCurrentInterests(parsedInterests);
+  backfillInterestsFromJourney(snapshot);
+  const parsedDecisions: DecisionSnapshot[] = [];
+  if (Array.isArray(record.decisions)) {
+    for (const item of record.decisions) {
+      const decision = parseDecisionSnapshot(item);
+      if (!decision) return null;
+      parsedDecisions.push(decision);
+    }
+  }
+  snapshot.decisions = parsedDecisions;
+  if (Array.isArray(record.delayedLabels)) {
+    const parsedDelayed: DelayedLabelEvent[] = [];
+    for (const item of record.delayedLabels) {
+      const event = parseDelayedLabelEvent(item);
+      if (!event) return null;
+      parsedDelayed.push(event);
+    }
+    snapshot.delayedLabels = parsedDelayed;
+  } else {
+    snapshot.delayedLabels = backfillDelayedLabelsFromStages(snapshot);
+  }
+  snapshot.resumeSource = parseResumeSource(record.resumeSource);
+  for (const role of snapshot.requisitions) {
+    if (!role || typeof role !== "object") continue;
+    role.lastAnalysis = parseStoredMatchAnalysis(role.lastAnalysis);
+  }
+  return snapshot;
+}
+
+function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
+  if (raw == null) return null;
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.analyzedAt !== "string" || !record.analyzedAt.trim()) return null;
+  if (typeof record.model !== "string" || !record.model.trim()) return null;
+  const analysis = validateMatchAnalysis(record.analysis);
+  if (!analysis) return null;
+  if (record.resumeVersion != null && typeof record.resumeVersion !== "string") return null;
+  if (record.resumePath != null && typeof record.resumePath !== "string") return null;
+  const resumeVersion = typeof record.resumeVersion === "string" ? record.resumeVersion.trim() : "";
+  const resumePath = typeof record.resumePath === "string" ? record.resumePath.trim() : "";
+  const id = typeof record.id === "string" && record.id.trim() ? record.id.trim() : record.analyzedAt;
+  return {
+    id,
+    analyzedAt: record.analyzedAt,
+    model: record.model.trim(),
+    analysis,
+    resumeVersion: resumeVersion || null,
+    resumePath,
+  };
 }
 
 function cloneSnapshot(snapshot: Snapshot): Snapshot {
-  return structuredClone(snapshot);
+  const next = structuredClone(snapshot);
+  if (!Array.isArray(next.decisions)) next.decisions = [];
+  if (!Array.isArray(next.delayedLabels)) next.delayedLabels = [];
+  return next;
+}
+
+const DECISION_KINDS = new Set<DecisionKind>(["interested", "passed", "parked", "applied"]);
+const REMOTE_POLICIES = new Set<RemotePolicy>(["remote", "hybrid", "onsite", "unknown"]);
+const VISA_STATUSES = new Set<VisaStatus>(["unknown", "listed", "not_listed"]);
+const FRESHNESS_VALUES = new Set<Freshness>(["listed", "aging", "unlisted", "manual"]);
+const CONNECTOR_IDS = new Set<ConnectorId>(["manual", "greenhouse", "ashby"]);
+const FILTER_REMOTES = new Set<Filters["remote"]>(["any", "remote", "hybrid", "onsite"]);
+const FILTER_VISAS = new Set<Filters["visa"]>(["any", "listed", "not_listed"]);
+
+function cloneFilters(filters?: Filters): Filters {
+  const source = filters ?? EMPTY_FILTERS;
+  return {
+    title: source.title,
+    location: source.location,
+    department: source.department,
+    postedWithinDays: source.postedWithinDays,
+    remote: source.remote,
+    compFloor: source.compFloor,
+    visa: source.visa,
+  };
+}
+
+function parseConnectorIdList(raw: unknown): ConnectorId[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids: ConnectorId[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !CONNECTOR_IDS.has(item as ConnectorId)) return null;
+    ids.push(item as ConnectorId);
+  }
+  return ids;
+}
+
+function parseFrozenFilters(raw: unknown): Filters | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.title !== "string") return null;
+  if (typeof record.location !== "string") return null;
+  if (typeof record.department !== "string") return null;
+  if (record.postedWithinDays != null && typeof record.postedWithinDays !== "number") return null;
+  if (typeof record.remote !== "string" || !FILTER_REMOTES.has(record.remote as Filters["remote"])) return null;
+  if (record.compFloor != null && typeof record.compFloor !== "number") return null;
+  if (typeof record.visa !== "string" || !FILTER_VISAS.has(record.visa as Filters["visa"])) return null;
+  return {
+    title: record.title,
+    location: record.location,
+    department: record.department,
+    postedWithinDays: typeof record.postedWithinDays === "number" ? record.postedWithinDays : null,
+    remote: record.remote as Filters["remote"],
+    compFloor: typeof record.compFloor === "number" ? record.compFloor : null,
+    visa: record.visa as Filters["visa"],
+  };
+}
+
+function parseFrozenFeatures(raw: unknown): FrozenDecisionFeatures | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.title !== "string") return null;
+  if (typeof record.company !== "string") return null;
+  if (typeof record.location !== "string") return null;
+  if (typeof record.remote !== "string" || !REMOTE_POLICIES.has(record.remote as RemotePolicy)) return null;
+  if (typeof record.department !== "string") return null;
+  if (record.compMin != null && typeof record.compMin !== "number") return null;
+  if (typeof record.compText !== "string") return null;
+  if (typeof record.visa !== "string" || !VISA_STATUSES.has(record.visa as VisaStatus)) return null;
+  if (typeof record.freshness !== "string" || !FRESHNESS_VALUES.has(record.freshness as Freshness)) return null;
+  if (!record.connectors || typeof record.connectors !== "object") return null;
+  const connectors = record.connectors as Record<string, unknown>;
+  const sources = parseConnectorIdList(connectors.sources);
+  const enabled = parseConnectorIdList(connectors.enabled);
+  if (!sources || !enabled) return null;
+  const filters = parseFrozenFilters(record.filters);
+  if (!filters) return null;
+  if (record.resumeVersion != null && typeof record.resumeVersion !== "string") return null;
+  if (record.lastAnalysisId != null && typeof record.lastAnalysisId !== "string") return null;
+  const resumeVersion = typeof record.resumeVersion === "string" ? record.resumeVersion.trim() : "";
+  const lastAnalysisId = typeof record.lastAnalysisId === "string" ? record.lastAnalysisId.trim() : "";
+  return {
+    title: record.title,
+    company: record.company,
+    location: record.location,
+    remote: record.remote as RemotePolicy,
+    department: record.department,
+    compMin: typeof record.compMin === "number" ? record.compMin : null,
+    compText: record.compText,
+    visa: record.visa as VisaStatus,
+    freshness: record.freshness as Freshness,
+    connectors: { sources, enabled },
+    filters,
+    resumeVersion: resumeVersion || null,
+    lastAnalysisId: lastAnalysisId || null,
+  };
+}
+
+const STAGES = new Set<Stage>([
+  "applied",
+  "reply",
+  "screen",
+  "loop",
+  "offer",
+  "rejected",
+  "ghosted",
+  "closed",
+  "withdrawn",
+]);
+
+function parseImmediateLabel(raw: unknown, kind: DecisionKind): ImmediateMatchLabel | null | undefined {
+  const derived = matchLabelForDecisionKind(kind);
+  if (raw == null) return derived;
+  if (raw === derived) return derived;
+  return undefined;
+}
+
+function parseDecisionSnapshot(raw: unknown): DecisionSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== "string" || !record.id) return null;
+  if (typeof record.requisitionId !== "string" || !record.requisitionId) return null;
+  if (typeof record.decidedAt !== "string" || !record.decidedAt) return null;
+  if (typeof record.kind !== "string" || !DECISION_KINDS.has(record.kind as DecisionKind)) return null;
+  const kind = record.kind as DecisionKind;
+  const label = parseImmediateLabel(record.label, kind);
+  if (label === undefined) return null;
+  const features = parseFrozenFeatures(record.features);
+  if (!features) return null;
+  return {
+    id: record.id,
+    requisitionId: record.requisitionId,
+    decidedAt: record.decidedAt,
+    kind,
+    label,
+    features,
+  };
+}
+
+function parseDelayedLabelEvent(raw: unknown): DelayedLabelEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== "string" || !record.id) return null;
+  if (typeof record.requisitionId !== "string" || !record.requisitionId) return null;
+  if (typeof record.labeledAt !== "string" || !record.labeledAt) return null;
+  if (typeof record.label !== "string" || !isDelayedMatchLabel(record.label)) return null;
+  if (typeof record.stage !== "string" || !STAGES.has(record.stage as Stage)) return null;
+  const stage = record.stage as Stage;
+  if (delayedMatchLabelForStage(stage) !== record.label) return null;
+  if (record.decisionId != null && typeof record.decisionId !== "string") return null;
+  const decisionId = typeof record.decisionId === "string" && record.decisionId.trim() ? record.decisionId.trim() : null;
+  return {
+    id: record.id,
+    requisitionId: record.requisitionId,
+    labeledAt: record.labeledAt,
+    label: record.label as DelayedMatchLabel,
+    stage,
+    decisionId,
+  };
+}
+
+function latestAppliedDecisionId(snapshot: Snapshot, requisitionId: string): string | null {
+  const applied = snapshot.decisions.filter(
+    (item) => item.requisitionId === requisitionId && item.kind === "applied",
+  );
+  return applied.length > 0 ? applied[applied.length - 1]?.id ?? null : null;
+}
+
+function delayedLabelFromStage(snapshot: Snapshot, event: StageEvent): DelayedLabelEvent | null {
+  const label = delayedMatchLabelForStage(event.stage);
+  if (!label) return null;
+  return {
+    id: `delayed:${event.id}`,
+    requisitionId: event.requisitionId,
+    labeledAt: event.happenedAt,
+    label,
+    stage: event.stage,
+    decisionId: latestAppliedDecisionId(snapshot, event.requisitionId),
+  };
+}
+
+function backfillDelayedLabelsFromStages(snapshot: Snapshot): DelayedLabelEvent[] {
+  const events: DelayedLabelEvent[] = [];
+  for (const stage of snapshot.stages) {
+    const labeled = delayedLabelFromStage(snapshot, stage);
+    if (labeled) events.push(labeled);
+  }
+  return events;
+}
+
+function postingConnectors(snapshot: Snapshot, requisitionId: string): ConnectorId[] {
+  const ids = new Set<ConnectorId>();
+  for (const posting of snapshot.postings) {
+    if (posting.requisitionId === requisitionId) ids.add(posting.connectorId);
+  }
+  return [...ids].sort();
+}
+
+function enabledConnectors(snapshot: Snapshot): ConnectorId[] {
+  return snapshot.connectors.filter((item) => item.enabled).map((item) => item.id);
+}
+
+function freezeDecision(
+  snapshot: Snapshot,
+  role: Requisition,
+  input: {
+    kind: DecisionKind;
+    decidedAt: string;
+    resumeVersion: string | null;
+    filters?: Filters;
+    now: string;
+    ids: IdSource;
+  },
+): DecisionSnapshot {
+  const company = snapshot.companies.find((item) => item.id === role.companyId);
+  const postings = snapshot.postings.filter((posting) => posting.requisitionId === role.id);
+  const lastAnalysisId = role.lastAnalysis?.id?.trim() ? role.lastAnalysis.id.trim() : null;
+  return {
+    id: input.ids(),
+    requisitionId: role.id,
+    decidedAt: input.decidedAt,
+    kind: input.kind,
+    label: matchLabelForDecisionKind(input.kind),
+    features: {
+      title: role.title,
+      company: company?.name ?? "",
+      location: role.location,
+      remote: role.remote,
+      department: role.department,
+      compMin: role.compMin,
+      compText: role.compText,
+      visa: role.visa,
+      freshness: freshnessFor(postings, input.now),
+      connectors: {
+        sources: postingConnectors(snapshot, role.id),
+        enabled: enabledConnectors(snapshot),
+      },
+      filters: cloneFilters(input.filters),
+      resumeVersion: input.resumeVersion,
+      lastAnalysisId,
+    },
+  };
 }
 
 function companyIdFor(key: string): string {
@@ -413,6 +801,42 @@ export interface RoleFactsInput {
   notes: string;
 }
 
+export interface MatchAnalysisRecordInput {
+  requisitionId: string;
+  analyzedAt: string;
+  model: string;
+  analysis: MatchAnalysis;
+  resumeVersion?: string | null;
+  resumePath?: string | null;
+  id?: string | null;
+}
+
+export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisRecordInput): Snapshot {
+  const analyzedAt = input.analyzedAt.trim();
+  const model = input.model.trim();
+  if (!analyzedAt) throw new Error("Match analysis needs a timestamp.");
+  if (!model) throw new Error("Match analysis needs a model name.");
+  const analysis = validateMatchAnalysis(input.analysis);
+  if (!analysis) throw new Error("Match analysis reply was not valid JSON for the match schema.");
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  const resumeVersion = input.resumeVersion?.trim() ? input.resumeVersion.trim() : null;
+  const resumePath = input.resumePath?.trim() ? input.resumePath.trim() : next.resumeSource.path;
+  const id = input.id?.trim() ? input.id.trim() : `analysis:${analyzedAt}`;
+  role.lastAnalysis = { id, analyzedAt, model, analysis, resumeVersion, resumePath };
+  return next;
+}
+
+export function setResumeSource(
+  snapshot: Snapshot,
+  input: { path?: string | null; version?: string | null },
+): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  next.resumeSource = normalizeResumeSource(input);
+  return next;
+}
+
 export function updateRoleFacts(snapshot: Snapshot, input: RoleFactsInput): Snapshot {
   const next = cloneSnapshot(snapshot);
   const role = next.requisitions.find((item) => item.id === input.requisitionId);
@@ -425,12 +849,81 @@ export function updateRoleFacts(snapshot: Snapshot, input: RoleFactsInput): Snap
   return next;
 }
 
+export function setJourneyStatus(snapshot: Snapshot, requisitionId: string, status: JourneyStatus): Snapshot {
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  if (!canSetJourneyStatus(role.status)) {
+    throw new Error("Interest can be set only before an application is recorded.");
+  }
+  role.status = status;
+  return next;
+}
+
+export interface InterestInput {
+  requisitionId: string;
+  decidedAt: string;
+  decision: JourneyStatus;
+  note?: string;
+  resumeVersion?: string | null;
+  filters?: Filters;
+  now?: string;
+  ids: IdSource;
+}
+
+export function currentInterest(snapshot: Snapshot, requisitionId: string): InterestEvent | null {
+  return snapshot.interests.find((event) => event.requisitionId === requisitionId) ?? null;
+}
+
+export function recordInterest(snapshot: Snapshot, input: InterestInput): Snapshot {
+  if (!INTEREST_DECISIONS.has(input.decision)) throw new Error("Interest decision must be interested, passed, or parked.");
+  if (!input.decidedAt.trim()) throw new Error("Interest decisions need a decided-at time.");
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  if (!canSetJourneyStatus(role.status)) {
+    throw new Error("Interest can be set only before an application is recorded.");
+  }
+  const note = input.note?.trim() ?? "";
+  const resumeVersion = input.resumeVersion?.trim() ? input.resumeVersion.trim() : null;
+  const existing = next.interests.find((event) => event.requisitionId === role.id);
+  if (existing) {
+    existing.decidedAt = input.decidedAt;
+    existing.decision = input.decision;
+    existing.note = note;
+    existing.resumeVersion = resumeVersion;
+  } else {
+    next.interests.push({
+      id: input.ids(),
+      requisitionId: role.id,
+      decidedAt: input.decidedAt,
+      decision: input.decision,
+      note,
+      resumeVersion,
+    });
+  }
+  role.status = input.decision;
+  const frozenResume = resumeVersion ?? (next.resumeSource.version.trim() || null);
+  next.decisions.push(
+    freezeDecision(next, role, {
+      kind: input.decision,
+      decidedAt: input.decidedAt,
+      resumeVersion: frozenResume,
+      filters: input.filters,
+      now: input.now?.trim() || input.decidedAt,
+      ids: input.ids,
+    }),
+  );
+  return next;
+}
+
 export interface LedgerInput {
   requisitionId: string;
   appliedAt: string;
   channel: Channel;
   resumeVersion: string;
   answersNote: string;
+  filters?: Filters;
   ids: IdSource;
   now: string;
 }
@@ -451,7 +944,18 @@ export function addLedgerEntry(snapshot: Snapshot, input: LedgerInput): Snapshot
     createdAt: input.now,
   };
   next.ledger.push(entry);
-  if (role.status === "open") role.status = "applied";
+  // Apply is self-reported. A later send adds another ledger row; it does not overwrite.
+  if (canSetJourneyStatus(role.status)) role.status = "applied";
+  next.decisions.push(
+    freezeDecision(next, role, {
+      kind: "applied",
+      decidedAt: input.now,
+      resumeVersion,
+      filters: input.filters,
+      now: input.now,
+      ids: input.ids,
+    }),
+  );
   return next;
 }
 
@@ -476,6 +980,11 @@ export function addStageEvent(snapshot: Snapshot, input: StageInput): Snapshot {
   };
   next.stages.push(event);
   role.status = statusFromStages(next.stages.filter((item) => item.requisitionId === role.id));
+  const delayed = delayedLabelFromStage(next, event);
+  if (delayed) {
+    delayed.id = input.ids();
+    next.delayedLabels.push(delayed);
+  }
   return next;
 }
 
@@ -497,6 +1006,9 @@ export function removeRequisition(snapshot: Snapshot, requisitionId: string): Sn
   next.postings = next.postings.filter((item) => item.requisitionId !== requisitionId);
   next.ledger = next.ledger.filter((item) => item.requisitionId !== requisitionId);
   next.stages = next.stages.filter((item) => item.requisitionId !== requisitionId);
+  next.interests = next.interests.filter((item) => item.requisitionId !== requisitionId);
+  next.decisions = next.decisions.filter((item) => item.requisitionId !== requisitionId);
+  next.delayedLabels = next.delayedLabels.filter((item) => item.requisitionId !== requisitionId);
   const companyStillUsed = next.requisitions.some((item) => item.companyId === role.companyId);
   if (!companyStillUsed) next.companies = next.companies.filter((item) => item.id !== role.companyId);
   return next;

@@ -275,4 +275,77 @@ describe("ledger", () => {
     expect(removed.companies).toHaveLength(0);
     expect(removed.ledger).toHaveLength(0);
   });
+
+  it("records an application without an interest decision", () => {
+    const manual = addManual(emptySnapshot(), {
+      company: "Example",
+      title: "Analyst",
+      url: "https://example.com/jobs/1",
+      location: "Remote - US",
+      department: "Risk",
+      remote: "remote",
+      postedAt: "2026-11-20T12:00:00.000Z",
+      compMin: 130000,
+      compText: "",
+      visa: "not_listed",
+      notes: "",
+      ids: ids(),
+      now: NOW,
+    });
+    expect(manual.snapshot.requisitions[0].status).toBe("open");
+    expect(manual.snapshot.interests).toHaveLength(0);
+    const withLedger = addLedgerEntry(manual.snapshot, {
+      requisitionId: manual.requisitionId,
+      appliedAt: "2026-11-21T12:00:00.000Z",
+      channel: "cold",
+      resumeVersion: "risk-v3",
+      answersNote: "",
+      ids: ids(),
+      now: NOW,
+    });
+    expect(withLedger.interests).toHaveLength(0);
+    expect(withLedger.ledger).toHaveLength(1);
+    expect(withLedger.ledger[0].resumeVersion).toBe("risk-v3");
+    expect(withLedger.requisitions[0].status).toBe("applied");
+  });
+
+  it("keeps more than one apply ledger row for the same role", () => {
+    const manual = addManual(emptySnapshot(), {
+      company: "Example",
+      title: "Analyst",
+      url: "https://example.com/jobs/1",
+      location: "Remote - US",
+      department: "Risk",
+      remote: "remote",
+      postedAt: "2026-11-20T12:00:00.000Z",
+      compMin: 130000,
+      compText: "",
+      visa: "not_listed",
+      notes: "",
+      ids: ids(),
+      now: NOW,
+    });
+    const first = addLedgerEntry(manual.snapshot, {
+      requisitionId: manual.requisitionId,
+      appliedAt: "2026-11-21T12:00:00.000Z",
+      channel: "cold",
+      resumeVersion: "risk-v3",
+      answersNote: "First send.",
+      ids: ids(),
+      now: NOW,
+    });
+    const second = addLedgerEntry(first, {
+      requisitionId: manual.requisitionId,
+      appliedAt: "2026-11-28T12:00:00.000Z",
+      channel: "referral",
+      resumeVersion: "risk-v4",
+      answersNote: "Updated resume.",
+      ids: ids(),
+      now: "2026-11-28T18:00:00.000Z",
+    });
+    expect(second.ledger).toHaveLength(2);
+    expect(second.ledger.map((entry) => entry.resumeVersion)).toEqual(["risk-v3", "risk-v4"]);
+    expect(second.requisitions[0].status).toBe("applied");
+    expect(second.interests).toHaveLength(0);
+  });
 });

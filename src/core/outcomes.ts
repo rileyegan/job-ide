@@ -1,4 +1,5 @@
 import { replied } from "./ledger";
+import { evaluateRankingGates } from "./rankingGates";
 import type { Channel, Snapshot } from "./types";
 
 export interface ChannelRecord {
@@ -47,17 +48,14 @@ export function summarizeOutcomes(snapshot: Snapshot): OutcomeSummary {
 
   const rolesApplied = rows.length;
   const rolesAnswered = rows.filter((row) => row.answered).length;
-  const enoughToRank = rolesApplied >= 25;
-  const note = enoughToRank
-    ? "These rates are your own record. This version leaves each role unranked."
-    : `You have ${rolesApplied} ${rolesApplied === 1 ? "role" : "roles"} with an application on file. That is too few to rank other roles. The range around this record is wide.`;
+  const gates = evaluateRankingGates(snapshot);
 
   return {
     rolesApplied,
     rolesAnswered,
     answerRate: rate(rolesAnswered, rolesApplied),
     byChannel,
-    enoughToRank,
-    note,
+    enoughToRank: gates.enoughToRank,
+    note: gates.note,
   };
 }

@@ -5,6 +5,12 @@ export interface JobIdeHost {
   load: () => Promise<{ snapshot: unknown | null; error: string | null }>;
   save: (snapshot: Snapshot) => Promise<void>;
   path: () => Promise<string>;
+  ollamaHealth?: () => Promise<import("./ollamaHealth").OllamaHealth>;
+  ollamaAnalyze?: (
+    input: import("./ollamaChat").AnalyzeMatchInput,
+  ) => Promise<import("./ollamaChat").OllamaAnalyzeResult>;
+  resumeRead?: (path: string) => Promise<import("./resumeHost").ResumeReadResult>;
+  decisionsExport?: (jsonl: string) => Promise<import("./decisionExportHost").DecisionExportResult>;
 }
 
 export interface LoadResult {

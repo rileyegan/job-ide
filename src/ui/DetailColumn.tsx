@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { buildAnalyzeMatchInput } from "../core/analyzeInput";
 import { dateInputToIso } from "../core/dates";
-import { fieldSourceFor, freshnessFor } from "../core/ledger";
-import type { RoleFactsInput, StageInput } from "../core/ledger";
-import type { Channel, LedgerEntry, Snapshot, Stage, VisaStatus } from "../core/types";
+import { canSetJourneyStatus, currentInterest, fieldSourceFor, freshnessFor, isJourneyStatus } from "../core/ledger";
+import type { MatchAnalysisRecordInput, RoleFactsInput, StageInput } from "../core/ledger";
+import type {
+  Channel,
+  JourneyStatus,
+  LedgerEntry,
+  MatchAnalysis,
+  Snapshot,
+  Stage,
+  StoredMatchAnalysis,
+  VisaStatus,
+} from "../core/types";
+import { analyzeMatch } from "../host/ollamaChat";
+import { readActiveResume } from "../host/resumeRead";
 import { formatWhen, freshnessLabel, money, statusLabel, todayInputValue } from "./format";
 
 interface DetailColumnProps {
@@ -18,6 +30,8 @@ interface DetailColumnProps {
     answersNote: string;
   }) => void;
   onAddStage: (input: Omit<StageInput, "ids">) => void;
+  onSetJourneyStatus: (requisitionId: string, status: JourneyStatus) => void;
+  onStoreMatchAnalysis: (input: MatchAnalysisRecordInput) => void;
   onRemove: (id: string) => void;
 }
 
@@ -32,6 +46,28 @@ const STAGES: { value: Stage; label: string }[] = [
   { value: "closed", label: "Closed" },
 ];
 
+const RESOLUTION_ACTIONS: { value: JourneyStatus; label: string }[] = [
+  { value: "interested", label: "Interested" },
+  { value: "passed", label: "Not for me" },
+  { value: "parked", label: "Maybe later" },
+];
+
+const RESOLUTION_LABEL: Record<JourneyStatus, string> = {
+  interested: "Interested",
+  passed: "Not for me",
+  parked: "Maybe later",
+};
+
+function applyHint(status: Snapshot["requisitions"][number]["status"]): string {
+  if (status === "interested") {
+    return "You marked this role Interested. Record what you sent when you apply. Job IDE does not submit to an ATS or detect an application.";
+  }
+  if (canSetJourneyStatus(status)) {
+    return "Prefer deciding interest first. You can still record what you sent without that decision. Apply is self-reported; Job IDE does not detect ATS submissions.";
+  }
+  return "Each send is a new ledger row. Apply is self-reported; Job IDE does not detect ATS submissions.";
+}
+
 export function DetailColumn(props: DetailColumnProps) {
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -43,7 +79,7 @@ export function DetailColumn(props: DetailColumnProps) {
     return (
       <aside className="detail empty" ref={panelRef}>
         <h2>Role</h2>
-        <p>Select a role to record what you sent and what happened after.</p>
+        <p>Select a role from the results. Decide interest first.</p>
       </aside>
     );
   }
@@ -57,6 +93,7 @@ export function DetailColumn(props: DetailColumnProps) {
     .sort((a, b) => b.happenedAt.localeCompare(a.happenedAt));
   const freshness = freshnessFor(postings, props.now);
   const source = fieldSourceFor(postings);
+  const interest = currentInterest(props.snapshot, role.id);
 
   return (
     <aside className="detail" ref={panelRef}>
@@ -79,6 +116,21 @@ export function DetailColumn(props: DetailColumnProps) {
           </a>
         </p>
       ) : null}
+
+      <ResolutionActions
+        roleId={role.id}
+        status={role.status}
+        decidedAt={interest?.decidedAt ?? null}
+        onResolve={(next) => props.onSetJourneyStatus(role.id, next)}
+      />
+
+      <AnalyzeMatchPanel
+        key={`analyze-${role.id}`}
+        snapshot={props.snapshot}
+        roleId={role.id}
+        stored={role.lastAnalysis ?? null}
+        onStore={props.onStoreMatchAnalysis}
+      />
 
       <section>
         <h3>Sources</h3>
@@ -105,10 +157,11 @@ export function DetailColumn(props: DetailColumnProps) {
         </ul>
       </section>
 
-      <FactsForm key={role.id} roleId={role.id} role={role} onSave={props.onSaveFacts} />
+      <FactsForm key={`facts-${role.id}`} roleId={role.id} role={role} onSave={props.onSaveFacts} />
 
-      <section>
+      <section className={role.status === "interested" ? "apply-record preferred" : "apply-record"}>
         <h3>What you sent</h3>
+        <p className="hint">{applyHint(role.status)}</p>
         <LedgerForm requisitionId={role.id} onAdd={props.onAddLedger} />
         <ul className="sent-list">
           {ledger.map((entry) => (
@@ -133,6 +186,159 @@ export function DetailColumn(props: DetailColumnProps) {
 
       <RemoveRole id={role.id} title={role.title} onRemove={props.onRemove} />
     </aside>
+  );
+}
+
+function ResolutionActions({
+  roleId,
+  status,
+  decidedAt,
+  onResolve,
+}: {
+  roleId: string;
+  status: Snapshot["requisitions"][number]["status"];
+  decidedAt: string | null;
+  onResolve: (next: JourneyStatus) => void;
+}) {
+  const resolution = isJourneyStatus(status) ? status : null;
+  const locked = !canSetJourneyStatus(status);
+  return (
+    <section className="resolution" aria-labelledby={`resolution-${roleId}`}>
+      <h3 id={`resolution-${roleId}`}>Decide interest</h3>
+      <p className="hint">
+        {locked
+          ? "Application stages take over after you record what you sent."
+          : "Resolve this role without recording an application. The decision is saved on this machine."}
+      </p>
+      <div className="resolution-actions" role="group" aria-label="Interest resolution">
+        {RESOLUTION_ACTIONS.map((action) => (
+          <button
+            key={action.value}
+            type="button"
+            className={resolution === action.value ? "resolution-action selected" : "resolution-action"}
+            aria-pressed={resolution === action.value}
+            disabled={locked}
+            onClick={() => onResolve(action.value)}
+          >
+            {action.label}
+          </button>
+        ))}
+      </div>
+      <p className="resolution-current">
+        {locked
+          ? `Status: ${statusLabel(status)}.`
+          : resolution
+            ? `Current decision: ${RESOLUTION_LABEL[resolution]}${decidedAt ? ` · saved ${formatWhen(decidedAt)}` : ""}.`
+            : "No interest decision yet."}
+      </p>
+    </section>
+  );
+}
+
+function AnalyzeMatchPanel({
+  snapshot,
+  roleId,
+  stored,
+  onStore,
+}: {
+  snapshot: Snapshot;
+  roleId: string;
+  stored: StoredMatchAnalysis | null;
+  onStore: (input: MatchAnalysisRecordInput) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = stored;
+  const resumeSource = snapshot.resumeSource;
+
+  async function runAnalyze() {
+    setBusy(true);
+    setError(null);
+    try {
+      const resume = await readActiveResume(resumeSource.path);
+      if (!resume.ok) {
+        setError(resume.error);
+        return;
+      }
+      const result = await analyzeMatch(
+        buildAnalyzeMatchInput(snapshot, roleId, resume.text, resumeSource.version || null),
+      );
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onStore({
+        requisitionId: roleId,
+        analyzedAt: new Date().toISOString(),
+        model: result.model,
+        analysis: result.analysis,
+        resumeVersion: resumeSource.version || null,
+        resumePath: resumeSource.path,
+      });
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : "Match analysis failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="advisory" aria-labelledby={`analyze-${roleId}`}>
+      <h3 id={`analyze-${roleId}`}>Match analysis</h3>
+      <p className="hint">
+        Advisory only. Analyze match does not set Interested, Not for me, Maybe later, or Applied.
+      </p>
+      <p className="hint">
+        Active resume: <span className="mono">{resumeSource.path}</span>
+        {resumeSource.version ? ` · version ${resumeSource.version}` : " · version unset"}. Change the path
+        and version in Setup.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void runAnalyze()}>
+        {busy ? "Analyzing…" : "Analyze match"}
+      </button>
+      {error ? <p className="error">{error}</p> : null}
+      {shown ? <AdvisoryResult stored={shown} /> : <p className="hint">No match analysis stored for this role yet.</p>}
+    </section>
+  );
+}
+
+function AdvisoryResult({ stored }: { stored: StoredMatchAnalysis }) {
+  const analysis: MatchAnalysis = stored.analysis;
+  return (
+    <div className="advisory-panel">
+      <p className="advisory-meta">
+        {stored.model} · {formatWhen(stored.analyzedAt)} · confidence {analysis.confidence}
+        {stored.resumeVersion ? ` · resume ${stored.resumeVersion}` : ""}
+      </p>
+      <p>{analysis.summary}</p>
+      <p>
+        Stretch: {analysis.stretch.isStretch ? "yes" : "no"}. {analysis.stretch.sentence}
+      </p>
+      <h4>Must-haves</h4>
+      {analysis.mustHaves.length === 0 ? (
+        <p className="hint">No must-haves were returned.</p>
+      ) : (
+        <ul className="advisory-list">
+          {analysis.mustHaves.map((item) => (
+            <li key={`${item.requirement}:${item.status}:${item.quote}`}>
+              <span className={item.status === "met" ? "must-have met" : "must-have unmet"}>{item.status}</span>
+              <span>{item.requirement}</span>
+              {item.quote ? <span className="hint">“{item.quote}”</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4>Gaps</h4>
+      {analysis.gaps.length === 0 ? (
+        <p className="hint">No gaps listed.</p>
+      ) : (
+        <ul className="advisory-list">
+          {analysis.gaps.map((gap) => (
+            <li key={gap}>{gap}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

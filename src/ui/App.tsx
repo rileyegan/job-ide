@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchGreenhouseBoard } from "../host/greenhouseClient";
+import { checkOllamaHealth, type OllamaHealth } from "../host/ollamaHealth";
 import { loadLedger, saveLedger } from "../host/persistence";
 import { EMPTY_FILTERS } from "../core/plan";
+import { evaluateRankingGates } from "../core/rankingGates";
 import {
   addBoard,
   addLedgerEntry,
@@ -10,17 +12,23 @@ import {
   emptySnapshot,
   importGreenhouse,
   parseSnapshot,
+  recordInterest,
+  recordMatchAnalysis,
   removeBoard,
   removeRequisition,
   search,
   setBoardEnabled,
   setConnectorEnabled,
+  setResumeSource,
   updateRoleFacts,
 } from "../core/ledger";
 import type { ConnectorId, Filters, Snapshot } from "../core/types";
+import { BootSplash } from "./BootSplash";
 import { ConnectorsColumn } from "./ConnectorsColumn";
 import { DetailColumn } from "./DetailColumn";
+import { OllamaStatus } from "./OllamaStatus";
 import { QueryColumn } from "./QueryColumn";
+import { SummaryStrip } from "./SummaryStrip";
 
 function newId(): string {
   return crypto.randomUUID();
@@ -29,6 +37,8 @@ function newId(): string {
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
   const [ready, setReady] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [hadSnapshot, setHadSnapshot] = useState(false);
   const [allowSave, setAllowSave] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -38,6 +48,8 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [runNote, setRunNote] = useState<string | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [ollamaHealth, setOllamaHealth] = useState<OllamaHealth | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +74,7 @@ export function App() {
           return;
         }
         setSnapshot(parsed);
+        setHadSnapshot(true);
         setAllowSave(true);
       })
       .catch((error: unknown) => {
@@ -97,7 +110,30 @@ export function App() {
     };
   }, [snapshot, ready, allowSave]);
 
+  useEffect(() => {
+    let cancelled = false;
+    checkOllamaHealth().then(
+      (health) => {
+        if (!cancelled) setOllamaHealth(health);
+      },
+      () => {
+        if (!cancelled) {
+          setOllamaHealth({
+            reachable: false,
+            modelPresent: false,
+            models: [],
+            error: "Ollama is not reachable at 127.0.0.1:11434.",
+          });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const result = useMemo(() => search(snapshot, filters, now), [snapshot, filters, now]);
+  const rankingGates = useMemo(() => evaluateRankingGates(snapshot), [snapshot]);
 
   async function runFetch() {
     setBusy(true);
@@ -142,15 +178,14 @@ export function App() {
     setBusy(false);
   }
 
-  if (!ready) {
-    return <div className="boot">Opening the ledger…</div>;
-  }
-  if (loadError) {
+  if (!ready || loadError || !entered) {
     return (
-      <div className="boot">
-        <h1>Job IDE</h1>
-        <p>{loadError}</p>
-      </div>
+      <BootSplash
+        loading={!ready}
+        error={loadError}
+        snapshot={ready && !loadError && hadSnapshot ? snapshot : null}
+        onContinue={() => setEntered(true)}
+      />
     );
   }
 
@@ -161,30 +196,46 @@ export function App() {
           <p className="wordmark">Job IDE</p>
           <p className="where">{where}</p>
         </div>
-        <p className="counts">
-          {snapshot.requisitions.length} saved
-          {saveError ? <span className="error"> {saveError}</span> : null}
-        </p>
+        <div className="topbar-actions">
+          <p className="counts">
+            {snapshot.requisitions.length} saved
+            {saveError ? <span className="error"> {saveError}</span> : null}
+          </p>
+          <button
+            type="button"
+            className={setupOpen ? "setup-toggle open" : "setup-toggle"}
+            aria-pressed={setupOpen}
+            aria-controls="connector-setup"
+            onClick={() => setSetupOpen((open) => !open)}
+          >
+            {setupOpen ? "Close setup" : "Setup"}
+          </button>
+        </div>
       </header>
-      <div className="workspace">
-        <ConnectorsColumn
-          snapshot={snapshot}
-          onToggleConnector={(id: ConnectorId, enabled) => setSnapshot((current) => setConnectorEnabled(current, id, enabled))}
-          onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
-          onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
-          onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
-          onAddManual={(input) => {
-            let selected = "";
-            const stamped = new Date().toISOString();
-            setSnapshot((current) => {
-              const added = addManual(current, { ...input, ids: newId, now: stamped });
-              selected = added.requisitionId;
-              return added.snapshot;
-            });
-            setSelectedId(selected);
-            setNow(stamped);
-          }}
-        />
+      <SummaryStrip snapshot={snapshot} />
+      <OllamaStatus health={ollamaHealth} />
+      <div className={setupOpen ? "workspace setup-open" : "workspace"}>
+        {setupOpen ? (
+          <ConnectorsColumn
+            snapshot={snapshot}
+            onToggleConnector={(id: ConnectorId, enabled) => setSnapshot((current) => setConnectorEnabled(current, id, enabled))}
+            onAddBoard={(token) => setSnapshot((current) => addBoard(current, token))}
+            onToggleBoard={(token, enabled) => setSnapshot((current) => setBoardEnabled(current, token, enabled))}
+            onRemoveBoard={(token) => setSnapshot((current) => removeBoard(current, token))}
+            onSetResumeSource={(input) => setSnapshot((current) => setResumeSource(current, input))}
+            onAddManual={(input) => {
+              let selected = "";
+              const stamped = new Date().toISOString();
+              setSnapshot((current) => {
+                const added = addManual(current, { ...input, ids: newId, now: stamped });
+                selected = added.requisitionId;
+                return added.snapshot;
+              });
+              setSelectedId(selected);
+              setNow(stamped);
+            }}
+          />
+        ) : null}
         <QueryColumn
           filters={filters}
           onChange={setFilters}
@@ -194,6 +245,7 @@ export function App() {
           onRun={() => void runFetch()}
           selectedId={selectedId}
           onSelect={setSelectedId}
+          rankingNote={rankingGates.note}
         />
         <DetailColumn
           snapshot={snapshot}
@@ -202,10 +254,28 @@ export function App() {
           onSaveFacts={(input) => setSnapshot((current) => updateRoleFacts(current, input))}
           onAddLedger={(input) =>
             setSnapshot((current) =>
-              addLedgerEntry(current, { ...input, ids: newId, now: new Date().toISOString() }),
+              addLedgerEntry(current, {
+                ...input,
+                filters,
+                ids: newId,
+                now: new Date().toISOString(),
+              }),
             )
           }
           onAddStage={(input) => setSnapshot((current) => addStageEvent(current, { ...input, ids: newId }))}
+          onSetJourneyStatus={(requisitionId, status) =>
+            setSnapshot((current) =>
+              recordInterest(current, {
+                requisitionId,
+                decidedAt: new Date().toISOString(),
+                decision: status,
+                filters,
+                now,
+                ids: newId,
+              }),
+            )
+          }
+          onStoreMatchAnalysis={(input) => setSnapshot((current) => recordMatchAnalysis(current, input))}
           onRemove={(id) => {
             setSnapshot((current) => removeRequisition(current, id));
             setSelectedId(null);
