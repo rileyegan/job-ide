@@ -113,6 +113,7 @@ describe("analysis payload resume version", () => {
       resumePath: configured.resumeSource.path,
     });
     expect(stored.requisitions[0]?.lastAnalysis).toEqual({
+      id: `analysis:${LATER}`,
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,
@@ -140,6 +141,7 @@ describe("analysis payload resume version", () => {
     delete last.resumePath;
     const parsedOld = parseSnapshot(raw);
     expect(parsedOld?.requisitions[0]?.lastAnalysis).toEqual({
+      id: `analysis:${LATER}`,
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,

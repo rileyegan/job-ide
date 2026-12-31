@@ -20,7 +20,9 @@ Interest and apply are two different writes.
 
 Saved ledgers use snapshot version `1` (`SNAPSHOT_VERSION`). Job IDE loads version `1` only. A file with any other version is left unchanged, and the splash says the ledger is not version 1.
 
-Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. A missing `resumeSource` loads as the default active resume path `~/Documents/resume.txt`. There is no version-`2` migrate step.
+Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. A missing `decisions` array is treated as empty. A missing `resumeSource` loads as the default active resume path `~/Documents/resume.txt`. There is no version-`2` migrate step.
+
+When you record Interested, Not for me, Maybe later, or an apply send, Job IDE freezes a decision snapshot of the role at that moment: title, company, location, remote, department, pay fields, freshness, connectors, active filters, resume version, and last analysis id if any. Later edits to the role do not rewrite that frozen copy.
 
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 

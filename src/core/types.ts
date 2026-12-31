@@ -108,6 +108,7 @@ export interface MatchAnalysis {
 }
 
 export interface StoredMatchAnalysis {
+  id: string;
   analyzedAt: string;
   model: string;
   analysis: MatchAnalysis;
@@ -157,6 +158,37 @@ export interface InterestEvent {
   resumeVersion: string | null;
 }
 
+export type DecisionKind = JourneyStatus | "applied";
+
+export interface FrozenConnectors {
+  sources: ConnectorId[];
+  enabled: ConnectorId[];
+}
+
+export interface FrozenDecisionFeatures {
+  title: string;
+  company: string;
+  location: string;
+  remote: RemotePolicy;
+  department: string;
+  compMin: number | null;
+  compText: string;
+  visa: VisaStatus;
+  freshness: Freshness;
+  connectors: FrozenConnectors;
+  filters: Filters;
+  resumeVersion: string | null;
+  lastAnalysisId: string | null;
+}
+
+export interface DecisionSnapshot {
+  id: string;
+  requisitionId: string;
+  decidedAt: string;
+  kind: DecisionKind;
+  features: FrozenDecisionFeatures;
+}
+
 export interface StageEvent {
   id: string;
   requisitionId: string;
@@ -180,6 +212,7 @@ export interface Snapshot {
   ledger: LedgerEntry[];
   stages: StageEvent[];
   interests: InterestEvent[];
+  decisions: DecisionSnapshot[];
   boards: GreenhouseBoard[];
   connectors: ConnectorSetting[];
   resumeSource: ResumeSource;

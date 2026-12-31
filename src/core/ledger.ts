@@ -2,15 +2,18 @@ import { daysBetween } from "./dates";
 import type { ParsedGreenhouseJob } from "./greenhouse";
 import { assertBoardToken } from "./greenhouse";
 import { locationKey, nameKey, titleKey } from "./normalize";
-import { buildPlan } from "./plan";
+import { buildPlan, EMPTY_FILTERS } from "./plan";
 import { validateMatchAnalysis } from "../host/matchAnalysis";
 import { defaultResumeSource, normalizeResumeSource, parseResumeSource } from "./resumeSource";
 import type {
   Channel,
   Company,
   ConnectorId,
+  DecisionKind,
+  DecisionSnapshot,
   Filters,
   Freshness,
+  FrozenDecisionFeatures,
   InterestEvent,
   JourneyStatus,
   LedgerEntry,
@@ -66,6 +69,7 @@ export function emptySnapshot(): Snapshot {
     ledger: [],
     stages: [],
     interests: [],
+    decisions: [],
     boards: [],
     connectors: [
       { id: "manual", enabled: true },
@@ -138,6 +142,7 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
     if (!Array.isArray(record[key])) return null;
   }
   if (record.interests != null && !Array.isArray(record.interests)) return null;
+  if (record.decisions != null && !Array.isArray(record.decisions)) return null;
   const parsedInterests: InterestEvent[] = [];
   if (Array.isArray(record.interests)) {
     for (const item of record.interests) {
@@ -156,6 +161,15 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   const snapshot = raw as Snapshot;
   snapshot.interests = collapseCurrentInterests(parsedInterests);
   backfillInterestsFromJourney(snapshot);
+  const parsedDecisions: DecisionSnapshot[] = [];
+  if (Array.isArray(record.decisions)) {
+    for (const item of record.decisions) {
+      const decision = parseDecisionSnapshot(item);
+      if (!decision) return null;
+      parsedDecisions.push(decision);
+    }
+  }
+  snapshot.decisions = parsedDecisions;
   snapshot.resumeSource = parseResumeSource(record.resumeSource);
   for (const role of snapshot.requisitions) {
     if (!role || typeof role !== "object") continue;
@@ -176,7 +190,9 @@ function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
   if (record.resumePath != null && typeof record.resumePath !== "string") return null;
   const resumeVersion = typeof record.resumeVersion === "string" ? record.resumeVersion.trim() : "";
   const resumePath = typeof record.resumePath === "string" ? record.resumePath.trim() : "";
+  const id = typeof record.id === "string" && record.id.trim() ? record.id.trim() : record.analyzedAt;
   return {
+    id,
     analyzedAt: record.analyzedAt,
     model: record.model.trim(),
     analysis,
@@ -186,7 +202,172 @@ function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
 }
 
 function cloneSnapshot(snapshot: Snapshot): Snapshot {
-  return structuredClone(snapshot);
+  const next = structuredClone(snapshot);
+  if (!Array.isArray(next.decisions)) next.decisions = [];
+  return next;
+}
+
+const DECISION_KINDS = new Set<DecisionKind>(["interested", "passed", "parked", "applied"]);
+const REMOTE_POLICIES = new Set<RemotePolicy>(["remote", "hybrid", "onsite", "unknown"]);
+const VISA_STATUSES = new Set<VisaStatus>(["unknown", "listed", "not_listed"]);
+const FRESHNESS_VALUES = new Set<Freshness>(["listed", "aging", "unlisted", "manual"]);
+const CONNECTOR_IDS = new Set<ConnectorId>(["manual", "greenhouse", "ashby"]);
+const FILTER_REMOTES = new Set<Filters["remote"]>(["any", "remote", "hybrid", "onsite"]);
+const FILTER_VISAS = new Set<Filters["visa"]>(["any", "listed", "not_listed"]);
+
+function cloneFilters(filters?: Filters): Filters {
+  const source = filters ?? EMPTY_FILTERS;
+  return {
+    title: source.title,
+    location: source.location,
+    department: source.department,
+    postedWithinDays: source.postedWithinDays,
+    remote: source.remote,
+    compFloor: source.compFloor,
+    visa: source.visa,
+  };
+}
+
+function parseConnectorIdList(raw: unknown): ConnectorId[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids: ConnectorId[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !CONNECTOR_IDS.has(item as ConnectorId)) return null;
+    ids.push(item as ConnectorId);
+  }
+  return ids;
+}
+
+function parseFrozenFilters(raw: unknown): Filters | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.title !== "string") return null;
+  if (typeof record.location !== "string") return null;
+  if (typeof record.department !== "string") return null;
+  if (record.postedWithinDays != null && typeof record.postedWithinDays !== "number") return null;
+  if (typeof record.remote !== "string" || !FILTER_REMOTES.has(record.remote as Filters["remote"])) return null;
+  if (record.compFloor != null && typeof record.compFloor !== "number") return null;
+  if (typeof record.visa !== "string" || !FILTER_VISAS.has(record.visa as Filters["visa"])) return null;
+  return {
+    title: record.title,
+    location: record.location,
+    department: record.department,
+    postedWithinDays: typeof record.postedWithinDays === "number" ? record.postedWithinDays : null,
+    remote: record.remote as Filters["remote"],
+    compFloor: typeof record.compFloor === "number" ? record.compFloor : null,
+    visa: record.visa as Filters["visa"],
+  };
+}
+
+function parseFrozenFeatures(raw: unknown): FrozenDecisionFeatures | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.title !== "string") return null;
+  if (typeof record.company !== "string") return null;
+  if (typeof record.location !== "string") return null;
+  if (typeof record.remote !== "string" || !REMOTE_POLICIES.has(record.remote as RemotePolicy)) return null;
+  if (typeof record.department !== "string") return null;
+  if (record.compMin != null && typeof record.compMin !== "number") return null;
+  if (typeof record.compText !== "string") return null;
+  if (typeof record.visa !== "string" || !VISA_STATUSES.has(record.visa as VisaStatus)) return null;
+  if (typeof record.freshness !== "string" || !FRESHNESS_VALUES.has(record.freshness as Freshness)) return null;
+  if (!record.connectors || typeof record.connectors !== "object") return null;
+  const connectors = record.connectors as Record<string, unknown>;
+  const sources = parseConnectorIdList(connectors.sources);
+  const enabled = parseConnectorIdList(connectors.enabled);
+  if (!sources || !enabled) return null;
+  const filters = parseFrozenFilters(record.filters);
+  if (!filters) return null;
+  if (record.resumeVersion != null && typeof record.resumeVersion !== "string") return null;
+  if (record.lastAnalysisId != null && typeof record.lastAnalysisId !== "string") return null;
+  const resumeVersion = typeof record.resumeVersion === "string" ? record.resumeVersion.trim() : "";
+  const lastAnalysisId = typeof record.lastAnalysisId === "string" ? record.lastAnalysisId.trim() : "";
+  return {
+    title: record.title,
+    company: record.company,
+    location: record.location,
+    remote: record.remote as RemotePolicy,
+    department: record.department,
+    compMin: typeof record.compMin === "number" ? record.compMin : null,
+    compText: record.compText,
+    visa: record.visa as VisaStatus,
+    freshness: record.freshness as Freshness,
+    connectors: { sources, enabled },
+    filters,
+    resumeVersion: resumeVersion || null,
+    lastAnalysisId: lastAnalysisId || null,
+  };
+}
+
+function parseDecisionSnapshot(raw: unknown): DecisionSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.id !== "string" || !record.id) return null;
+  if (typeof record.requisitionId !== "string" || !record.requisitionId) return null;
+  if (typeof record.decidedAt !== "string" || !record.decidedAt) return null;
+  if (typeof record.kind !== "string" || !DECISION_KINDS.has(record.kind as DecisionKind)) return null;
+  const features = parseFrozenFeatures(record.features);
+  if (!features) return null;
+  return {
+    id: record.id,
+    requisitionId: record.requisitionId,
+    decidedAt: record.decidedAt,
+    kind: record.kind as DecisionKind,
+    features,
+  };
+}
+
+function postingConnectors(snapshot: Snapshot, requisitionId: string): ConnectorId[] {
+  const ids = new Set<ConnectorId>();
+  for (const posting of snapshot.postings) {
+    if (posting.requisitionId === requisitionId) ids.add(posting.connectorId);
+  }
+  return [...ids].sort();
+}
+
+function enabledConnectors(snapshot: Snapshot): ConnectorId[] {
+  return snapshot.connectors.filter((item) => item.enabled).map((item) => item.id);
+}
+
+function freezeDecision(
+  snapshot: Snapshot,
+  role: Requisition,
+  input: {
+    kind: DecisionKind;
+    decidedAt: string;
+    resumeVersion: string | null;
+    filters?: Filters;
+    now: string;
+    ids: IdSource;
+  },
+): DecisionSnapshot {
+  const company = snapshot.companies.find((item) => item.id === role.companyId);
+  const postings = snapshot.postings.filter((posting) => posting.requisitionId === role.id);
+  const lastAnalysisId = role.lastAnalysis?.id?.trim() ? role.lastAnalysis.id.trim() : null;
+  return {
+    id: input.ids(),
+    requisitionId: role.id,
+    decidedAt: input.decidedAt,
+    kind: input.kind,
+    features: {
+      title: role.title,
+      company: company?.name ?? "",
+      location: role.location,
+      remote: role.remote,
+      department: role.department,
+      compMin: role.compMin,
+      compText: role.compText,
+      visa: role.visa,
+      freshness: freshnessFor(postings, input.now),
+      connectors: {
+        sources: postingConnectors(snapshot, role.id),
+        enabled: enabledConnectors(snapshot),
+      },
+      filters: cloneFilters(input.filters),
+      resumeVersion: input.resumeVersion,
+      lastAnalysisId,
+    },
+  };
 }
 
 function companyIdFor(key: string): string {
@@ -530,6 +711,7 @@ export interface MatchAnalysisRecordInput {
   analysis: MatchAnalysis;
   resumeVersion?: string | null;
   resumePath?: string | null;
+  id?: string | null;
 }
 
 export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisRecordInput): Snapshot {
@@ -544,7 +726,8 @@ export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisReco
   if (!role) throw new Error("That role is not in the ledger.");
   const resumeVersion = input.resumeVersion?.trim() ? input.resumeVersion.trim() : null;
   const resumePath = input.resumePath?.trim() ? input.resumePath.trim() : next.resumeSource.path;
-  role.lastAnalysis = { analyzedAt, model, analysis, resumeVersion, resumePath };
+  const id = input.id?.trim() ? input.id.trim() : `analysis:${analyzedAt}`;
+  role.lastAnalysis = { id, analyzedAt, model, analysis, resumeVersion, resumePath };
   return next;
 }
 
@@ -586,6 +769,8 @@ export interface InterestInput {
   decision: JourneyStatus;
   note?: string;
   resumeVersion?: string | null;
+  filters?: Filters;
+  now?: string;
   ids: IdSource;
 }
 
@@ -621,6 +806,17 @@ export function recordInterest(snapshot: Snapshot, input: InterestInput): Snapsh
     });
   }
   role.status = input.decision;
+  const frozenResume = resumeVersion ?? (next.resumeSource.version.trim() || null);
+  next.decisions.push(
+    freezeDecision(next, role, {
+      kind: input.decision,
+      decidedAt: input.decidedAt,
+      resumeVersion: frozenResume,
+      filters: input.filters,
+      now: input.now?.trim() || input.decidedAt,
+      ids: input.ids,
+    }),
+  );
   return next;
 }
 
@@ -630,6 +826,7 @@ export interface LedgerInput {
   channel: Channel;
   resumeVersion: string;
   answersNote: string;
+  filters?: Filters;
   ids: IdSource;
   now: string;
 }
@@ -652,6 +849,16 @@ export function addLedgerEntry(snapshot: Snapshot, input: LedgerInput): Snapshot
   next.ledger.push(entry);
   // Apply is self-reported. A later send adds another ledger row; it does not overwrite.
   if (canSetJourneyStatus(role.status)) role.status = "applied";
+  next.decisions.push(
+    freezeDecision(next, role, {
+      kind: "applied",
+      decidedAt: input.now,
+      resumeVersion,
+      filters: input.filters,
+      now: input.now,
+      ids: input.ids,
+    }),
+  );
   return next;
 }
 
@@ -698,6 +905,7 @@ export function removeRequisition(snapshot: Snapshot, requisitionId: string): Sn
   next.ledger = next.ledger.filter((item) => item.requisitionId !== requisitionId);
   next.stages = next.stages.filter((item) => item.requisitionId !== requisitionId);
   next.interests = next.interests.filter((item) => item.requisitionId !== requisitionId);
+  next.decisions = next.decisions.filter((item) => item.requisitionId !== requisitionId);
   const companyStillUsed = next.requisitions.some((item) => item.companyId === role.companyId);
   if (!companyStillUsed) next.companies = next.companies.filter((item) => item.id !== role.companyId);
   return next;

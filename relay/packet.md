@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P3.1
+current_step: P3.2
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.7"
+last_completed: "P3.1"
 ---
 
 # Job IDE relay packet
@@ -206,13 +206,13 @@ last_completed: "P4.7"
 
 ### P3.1 — Feature snapshot at decision time
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** When interest/apply/pass is recorded, freeze features: title, company, location, remote, department, pay fields, freshness, connectors, active filters, resume version, and last analysis id if any.
 - **Checks:**
-  - [ ] Unit test asserts frozen fields on decision
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] Unit test asserts frozen fields on decision
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** `npx vitest run src/core/decisionFeatures.test.ts --reporter=verbose` — 4 passed: interest freeze stores title, company, location, remote, department, pay fields (`compMin`, `compText`, `visa`), freshness, connectors (posting sources and enabled ids), active filters, resume version, and last analysis id; pass and apply each append a frozen copy that later `updateRoleFacts` does not rewrite; a v1 snapshot with no `decisions` field parses to `decisions: []`; parse keeps the frozen copy and removing the role drops it. `npm test` — 16 files, 105 passed, 2 skipped (live boards and live Ollama). `npm run typecheck` — `tsc --noEmit` exit 0. `recordInterest` and `addLedgerEntry` append `decisions[]` on the snapshot. `src/ui/App.tsx` passes the active query filters into those writes. Stored match analysis now has an `id` (`analysis:<analyzedAt>` unless named); older analyses without `id` parse as `analyzedAt`. `SNAPSHOT_VERSION` stays 1; a missing `decisions` array loads as empty.
 
 ### P3.2 — Label set
 

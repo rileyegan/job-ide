@@ -251,7 +251,12 @@ export function App() {
           onSaveFacts={(input) => setSnapshot((current) => updateRoleFacts(current, input))}
           onAddLedger={(input) =>
             setSnapshot((current) =>
-              addLedgerEntry(current, { ...input, ids: newId, now: new Date().toISOString() }),
+              addLedgerEntry(current, {
+                ...input,
+                filters,
+                ids: newId,
+                now: new Date().toISOString(),
+              }),
             )
           }
           onAddStage={(input) => setSnapshot((current) => addStageEvent(current, { ...input, ids: newId }))}
@@ -261,6 +266,8 @@ export function App() {
                 requisitionId,
                 decidedAt: new Date().toISOString(),
                 decision: status,
+                filters,
+                now,
                 ids: newId,
               }),
             )

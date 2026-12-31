@@ -63,6 +63,7 @@ describe("recordMatchAnalysis", () => {
     const role = stored.requisitions.find((item) => item.id === added.requisitionId);
     expect(role?.status).toBe("interested");
     expect(role?.lastAnalysis).toEqual({
+      id: `analysis:${LATER}`,
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,
@@ -112,6 +113,7 @@ describe("recordMatchAnalysis", () => {
       analysis: secondAnalysis,
     });
     expect(second.requisitions[0]?.lastAnalysis).toEqual({
+      id: `analysis:${LATER}`,
       analyzedAt: LATER,
       model: "job-match",
       analysis: secondAnalysis,
@@ -137,6 +139,7 @@ describe("recordMatchAnalysis", () => {
     });
     const parsed = parseSnapshot(stored);
     expect(parsed?.requisitions[0]?.lastAnalysis).toEqual({
+      id: `analysis:${LATER}`,
       analyzedAt: LATER,
       model: "qwen2.5:7b",
       analysis,
