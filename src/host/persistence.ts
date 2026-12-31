@@ -6,6 +6,9 @@ export interface JobIdeHost {
   save: (snapshot: Snapshot) => Promise<void>;
   path: () => Promise<string>;
   ollamaHealth?: () => Promise<import("./ollamaHealth").OllamaHealth>;
+  ollamaAnalyze?: (
+    input: import("./ollamaChat").AnalyzeMatchInput,
+  ) => Promise<import("./ollamaChat").OllamaAnalyzeResult>;
 }
 
 export interface LoadResult {

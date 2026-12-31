@@ -71,6 +71,8 @@ curl http://127.0.0.1:11434/api/tags
 
 Job IDE checks `GET http://127.0.0.1:11434/api/tags` on boot. The desktop shell runs that check in the Electron main process. A browser session calls the same local address. A refused connection, timeout, or unreadable reply is treated as down: the rest of the app stays usable.
 
+Match chat uses `POST http://127.0.0.1:11434/api/chat` with `stream: false`. The desktop shell sends that request from Electron main. A browser session posts to the local Job IDE host, which then talks to Ollama. The renderer does not open its own Ollama chat connection. The single analyze path loads `prompts/job-match.md`, sends the resume, posting, and role fields, and returns the model text. Parsing that JSON is a later step.
+
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 
 This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Fewer than 25 applied roles is too small a record to rank other roles, so the app does not put a percent on a role.

@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.3
+current_step: P4.4
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.2"
+last_completed: "P4.3"
 ---
 
 # Job IDE relay packet
@@ -152,13 +152,13 @@ last_completed: "P4.2"
 
 ### P4.3 — Host Ollama client
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Implement a TypeScript Ollama chat client (POST `/api/chat`, non-stream, timeout, clear errors) from Electron main or an equivalent host boundary—not an open renderer egress design. Wire a single analyze call path.
 - **Checks:**
-  - [ ] Client unit tests with mocked HTTP
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] Client unit tests with mocked HTTP
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** `npx vitest run src/host/ollamaChat.test.ts --reporter=verbose` — 12 passed: POST `/api/chat` with `stream: false` returns the assistant message; unreachable, timeout, non-OK, unreadable body, missing assistant message, and empty message list return clear errors; analyze path loads `prompts/job-match.md`, marks unchecked pay/visa, and runs one chat call; renderer `analyzeMatch` uses Electron IPC or same-origin `/job-ide-host/ollama/analyze` and does not fetch `127.0.0.1:11434`. `npm test` — 9 files, 68 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/host/ollamaChat.ts` `chatOllama` POSTs `http://127.0.0.1:11434/api/chat` with a 60s timeout. Electron main handles `ollama:analyze`; preload exposes `ollamaAnalyze`. Browser `npm run dev` posts to the Vite host, which reads the prompt and calls Ollama. Live host smoke with Ollama down: `POST http://127.0.0.1:5173/job-ide-host/ollama/analyze` returned HTTP 502 `{"ok":false,"error":"Ollama is not reachable at 127.0.0.1:11434."}`. No JSON parser or Analyze match UI in this step.
 
 ### P4.4 — Fixed analysis schema
 
