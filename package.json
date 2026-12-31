@@ -11,6 +11,7 @@
     "dev:desktop": "concurrently -k -n web,app \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && JOB_IDE_DEV_SERVER=http://127.0.0.1:5173 electron .\"",
     "build:web": "vite build",
     "test": "vitest run",
+    "test:ollama": "JOB_IDE_OLLAMA=1 vitest run src/host/ollamaLive.test.ts",
     "typecheck": "tsc --noEmit",
     "pack:dmg": "vite build && electron-builder --mac dmg"
   },

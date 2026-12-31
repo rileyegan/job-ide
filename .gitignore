@@ -4,6 +4,8 @@ release/
 *.log
 ledger.json
 ledger.json.tmp
+analysis-cache.json
+private/
 catalog/jobs.sqlite
 catalog/jobs.sqlite-journal
 __pycache__/

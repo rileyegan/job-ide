@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.7
+current_step: P3.1
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.6"
+last_completed: "P4.7"
 ---
 
 # Job IDE relay packet
@@ -192,13 +192,13 @@ last_completed: "P4.6"
 
 ### P4.7 — Plan 4 privacy and CI boundary
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Default CI stays offline (fixtures only). Optional live smoke documented like gagoo’s ollama mark. Analysis caches stay under Application Support (or equivalent), not committed. State gagoo remains a separate agent; Job IDE talks to Ollama directly.
 - **Checks:**
-  - [ ] Default `npm test` does not require Ollama
-  - [ ] README privacy + gagoo boundary sentences exist
-  - [ ] `npm test` passes
-- **Evidence:** _(empty until run)_
+  - [x] Default `npm test` does not require Ollama
+  - [x] README privacy + gagoo boundary sentences exist
+  - [x] `npm test` passes
+- **Evidence:** Default `npm test` ran with no `ollama` binary and nothing on `127.0.0.1:11434` (`curl` exit 7). `package.json` `"test"` is `vitest run` with no Ollama flag. `.github/workflows/ci.yml` runs `npm ci`, `npm test`, and `npm run typecheck` and does not install Ollama. Optional live smoke is gated like gagoo’s `ollama` mark: `src/host/ollamaLive.test.ts` stays skipped unless `JOB_IDE_OLLAMA=1`; `npm run test:ollama` with Ollama missing skipped the live chat (1 skipped). `npx vitest run src/host/privacyBoundary.test.ts src/host/ollamaLive.test.ts --reporter=verbose` — 3 passed, 1 skipped: default suite is fixture-only; README privacy and gagoo sentences; analysis cache stays on the ledger. `npm test` — 15 files, 101 passed, 2 skipped (live boards and live Ollama). Extra: `npm run typecheck` — `tsc --noEmit` exit 0. README **Privacy** states: "Match analysis stays on this machine." Last analysis is cached on the ledger snapshot under Application Support or the browser profile, and those caches are not committed. "gagoo remains a separate agent. Job IDE talks to Ollama directly." `.gitignore` keeps `ledger.json`, `analysis-cache.json`, and `private/` out of git. Electron writes `ledger.json` under `app.getPath("userData")`.
 
 ---
 

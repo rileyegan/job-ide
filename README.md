@@ -4,6 +4,10 @@ Local Mac app for roles you might apply to. One requisition can carry a Greenhou
 
 The ledger stays on this machine. A browser session uses the browser profile. The installed app writes `ledger.json` under Application Support. A run fetches a public Greenhouse board only when you click **Run fetch**. The app does not submit applications.
 
+## Privacy
+
+Match analysis stays on this machine. Resume text and posting text go only to local Ollama at `127.0.0.1:11434`. The last analysis is cached on the ledger snapshot: the installed app writes that file under Application Support, and a browser session keeps it in the browser profile. Those caches are not committed. gagoo remains a separate agent. Job IDE talks to Ollama directly and does not send analysis through gagoo.
+
 ## Interest and apply
 
 Interest and apply are two different writes.
@@ -28,7 +32,7 @@ Match analysis later in this app talks to a local Ollama server. The default mod
 
 The match prompt lives in this repo at `prompts/job-match.md`. That file tells the model to return JSON-only advisory output: must-haves with met/unmet and a quote, gaps, stretch, a short summary, and confidence. The reply is advice for the person using Job IDE. It does not set Interested, Not for me, Maybe later, or Applied. Pay and visa stay unchecked when the posting did not list them; the prompt forbids inventing those fields.
 
-Job IDE specializes the local stack with that prompt and, optionally, a `prompts/Modelfile` built `FROM qwen2.5:7b` with the same SYSTEM rules. Create the specialized tag with `ollama create job-match -f prompts/Modelfile` after the base pull. The health check still looks for `qwen2.5:7b`. gagoo stays a separate agent; this repo does not vendor gagoo Python sources.
+Job IDE specializes the local stack with that prompt and, optionally, a `prompts/Modelfile` built `FROM qwen2.5:7b` with the same SYSTEM rules. Create the specialized tag with `ollama create job-match -f prompts/Modelfile` after the base pull. The health check still looks for `qwen2.5:7b`. gagoo remains a separate agent. Job IDE talks to Ollama directly. This repo does not vendor gagoo Python sources.
 
 Install Ollama once per machine, start the server, then pull the default model. On a Mac with Homebrew:
 
@@ -79,7 +83,7 @@ Analyze match uses one active resume file and version string. The default path i
 
 The file should be plain text (`.txt` or similar). The desktop shell reads it in Electron main. A browser session asks the local Job IDE host to read the same path. The renderer does not open local files. If the file is missing or unreadable, Analyze match shows an error and writes no analysis.
 
-On role detail, **Analyze match** sends the saved role fields, the text of the active resume file, and the configured version string to the host analyze path. The advisory panel shows must-haves, gaps, stretch, summary, and confidence. That reply does not set Interested, Not for me, Maybe later, or Applied. The last analysis, model name, timestamp, resume version, and resume path stay on the requisition.
+On role detail, **Analyze match** sends the saved role fields, the text of the active resume file, and the configured version string to the host analyze path. The advisory panel shows must-haves, gaps, stretch, summary, and confidence. That reply does not set Interested, Not for me, Maybe later, or Applied. The last analysis, model name, timestamp, resume version, and resume path stay on the requisition. That cache is part of `ledger.json` under Application Support on the installed app, or the browser profile in a browser session. It is not committed.
 
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 
@@ -142,14 +146,20 @@ npm run dev:desktop
 # Enter the app folder.
 cd /Users/rileyegan/src/GitHub/job-ide
 
-# Run the ledger, Greenhouse parser, and outcomes tests.
-# Read-only. Does not fetch a board.
+# Default tests do not need Ollama or the network. They use fixtures and mocks.
+# Read-only. Does not fetch a board. Does not start Ollama.
 npm test
+
+# Optional live Ollama smoke, like gagoo's ollama mark.
+# Skips if Ollama or qwen2.5:7b is missing. Does not run in default CI.
+JOB_IDE_OLLAMA=1 npm run test:ollama
 
 # Typecheck the app source.
 # Read-only. Does not emit JavaScript.
 npm run typecheck
 ```
+
+Default CI runs `npm test` and `npm run typecheck` with fixtures only. It does not install Ollama.
 
 ## Build a .dmg
 
