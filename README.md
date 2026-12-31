@@ -6,7 +6,7 @@ The ledger stays on this machine. A browser session uses the browser profile. Th
 
 ## Privacy
 
-Match analysis stays on this machine. Resume text and posting text go only to local Ollama at `127.0.0.1:11434`. The last analysis is cached on the ledger snapshot: the installed app writes that file under Application Support, and a browser session keeps it in the browser profile. Those caches are not committed. gagoo remains a separate agent. Job IDE talks to Ollama directly and does not send analysis through gagoo.
+Match analysis stays on this machine. Resume text and posting text go only to local Ollama at `127.0.0.1:11434`. The last analysis is cached on the ledger snapshot: the installed app writes that file under Application Support, and a browser session keeps it in the browser profile. Those caches are not committed. Decision export is local-only and writes `decisions.jsonl` on this machine. Job IDE does not upload decisions for cloud training. gagoo remains a separate agent. Job IDE talks to Ollama directly and does not send analysis through gagoo.
 
 ## Interest and apply
 
@@ -45,6 +45,10 @@ Immediate labels are written when you decide or apply. Delayed labels are writte
 | Stage Withdrawn | `withdrawn` | delayed |
 
 The delayed label set is `replied`, `interviewing`, `offer`, `rejected`, `ghosted`, `closed`, and `withdrawn`. A delayed label stays attached to the latest `applied` decision for that role when one exists. Older version-`1` files that stored decisions without a `label` field derive the immediate label from the decision kind. Older files with stages and no `delayedLabels` array backfill those delayed labels from the stages.
+
+## Decision export
+
+**Export decisions** in Setup writes frozen decision rows as JSONL. Each line is one decision: `id`, `requisitionId`, `decidedAt`, `kind`, `label`, `delayedLabels`, and the frozen features from decision time. The installed app writes `decisions.jsonl` under Application Support, next to `ledger.json`. A browser session posts the same JSONL to the local Job IDE host, which writes `decisions.jsonl` under the local app-data folder (`~/Library/Application Support/job-ide` on a Mac, `~/.config/job-ide` on Linux). Decision export is local-only. Job IDE does not upload decisions for cloud training. The export file is not committed.
 
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 

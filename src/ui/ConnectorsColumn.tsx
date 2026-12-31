@@ -3,6 +3,7 @@ import { dateInputToIso } from "../core/dates";
 import type { ManualInput } from "../core/ledger";
 import { summarizeOutcomes } from "../core/outcomes";
 import type { ConnectorId, RemotePolicy, Snapshot, VisaStatus } from "../core/types";
+import { exportDecisionsLocally } from "../host/decisionExport";
 import { todayInputValue } from "./format";
 
 interface ConnectorsColumnProps {
@@ -40,6 +41,9 @@ export function ConnectorsColumn({
   const [resumeVersion, setResumeVersion] = useState(snapshot.resumeSource.version);
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [resumeSaved, setResumeSaved] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
 
   function addBoard(event: FormEvent) {
     event.preventDefault();
@@ -204,6 +208,42 @@ export function ConnectorsColumn({
             </li>
           ))}
         </ul>
+      </section>
+
+      <section>
+        <h2>Decision export</h2>
+        <p className="hint">
+          Export writes frozen decisions as JSONL on this machine. Decision export is local-only. Job IDE does
+          not upload decisions for cloud training.
+        </p>
+        <button
+          type="button"
+          disabled={exportBusy}
+          onClick={() => {
+            setExportBusy(true);
+            setExportError(null);
+            setExportNote(null);
+            void exportDecisionsLocally(snapshot).then(
+              (result) => {
+                setExportBusy(false);
+                if (!result.ok) {
+                  setExportError(result.error);
+                  return;
+                }
+                const noun = result.rows === 1 ? "row" : "rows";
+                setExportNote(`Wrote ${result.rows} ${noun} to ${result.path}`);
+              },
+              (error: unknown) => {
+                setExportBusy(false);
+                setExportError(error instanceof Error ? error.message : "Decision export failed.");
+              },
+            );
+          }}
+        >
+          {exportBusy ? "Exporting…" : "Export decisions"}
+        </button>
+        {exportNote ? <p className="hint">{exportNote}</p> : null}
+        {exportError ? <p className="error">{exportError}</p> : null}
       </section>
 
       <section>

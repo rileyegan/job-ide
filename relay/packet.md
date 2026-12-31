@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P3.3
+current_step: P3.4
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P3.2"
+last_completed: "P3.3"
 ---
 
 # Job IDE relay packet
@@ -225,13 +225,13 @@ last_completed: "P3.2"
 
 ### P3.3 — Local export
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Export JSONL or CSV of decisions to a local app-data path (or explicit export action). On-machine only; no cloud train upload.
 - **Checks:**
-  - [ ] Export produces at least one fixture-tested row shape
-  - [ ] `npm test` passes
-  - [ ] README says local-only
-- **Evidence:** _(empty until run)_
+  - [x] Export produces at least one fixture-tested row shape
+  - [x] `npm test` passes
+  - [x] README says local-only
+- **Evidence:** `npx vitest run src/core/decisionExport.test.ts src/host/decisionExport.test.ts --reporter=verbose` — 5 passed: fixture JSONL row shape for an interested decision (`id`, `requisitionId`, `decidedAt`, `kind`, `label`, `delayedLabels`, frozen `features` with title/company/location/remote/department/pay/visa/freshness/connectors/filters/resumeVersion/lastAnalysisId) and an applied decision whose `delayedLabels` is `["replied"]`; parked exports with `label: null`; empty snapshot serializes to an empty JSONL string; local app-data paths are `~/Library/Application Support/job-ide/decisions.jsonl` on Mac and `~/.config/job-ide/decisions.jsonl` on Linux; renderer export uses Electron IPC or same-origin `/job-ide-host/decisions/export` and does not upload. `npm test` — 19 files, 114 passed, 2 skipped (live boards and live Ollama). Extra: `npm run typecheck` — `tsc --noEmit` exit 0. README sections **Privacy** and **Decision export** say decision export is local-only and that Job IDE does not upload decisions for cloud training. Host smoke: `POST http://127.0.0.1:5173/job-ide-host/decisions/export` wrote 1 fixture row to `/home/ubuntu/.config/job-ide/decisions.jsonl`. Browser check at http://127.0.0.1:5173/: Setup **Export decisions** wrote 0 rows on an empty ledger, then 1 row after Acme / Staff Engineer was marked Interested; reload kept the Interested count and a second export wrote 1 row to the same local path.
 
 ### P3.4 — Ranking gates
 

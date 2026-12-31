@@ -1,10 +1,16 @@
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { homedir } from "node:os";
+import { homedir, platform } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vitest/config";
+import {
+  DECISION_EXPORT_HOST_PATH,
+  MAX_DECISION_EXPORT_BYTES,
+  countJsonlRows,
+  decisionExportFilePath,
+} from "./src/host/decisionExportHost.ts";
 import { OLLAMA_ANALYZE_HOST_PATH, runAnalyzeMatch, type AnalyzeMatchInput } from "./src/host/ollamaChat.ts";
 import { MAX_RESUME_BYTES, RESUME_READ_HOST_PATH, expandResumePath } from "./src/host/resumeHost.ts";
 
@@ -63,6 +69,28 @@ async function analyzeMatchOnHost(input: AnalyzeMatchInput) {
   return runAnalyzeMatch(input, { systemPrompt });
 }
 
+function writeDecisionExport(jsonl: string) {
+  if (typeof jsonl !== "string") {
+    return { ok: false as const, error: "Decision export needs JSONL text." };
+  }
+  if (jsonl.includes("\0")) {
+    return { ok: false as const, error: "Decision export JSONL is not plain text." };
+  }
+  if (Buffer.byteLength(jsonl, "utf8") > MAX_DECISION_EXPORT_BYTES) {
+    return { ok: false as const, error: `Decision export is larger than ${MAX_DECISION_EXPORT_BYTES} bytes.` };
+  }
+  const file = decisionExportFilePath(homedir(), platform(), process.env.APPDATA ?? "");
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    const temporary = `${file}.tmp`;
+    writeFileSync(temporary, jsonl);
+    renameSync(temporary, file);
+    return { ok: true as const, path: file, rows: countJsonlRows(jsonl) };
+  } catch {
+    return { ok: false as const, error: `Decision export could not be written at ${file}.` };
+  }
+}
+
 function ollamaAnalyzeHostPlugin(): Plugin {
   return {
     name: "job-ide-ollama-analyze-host",
@@ -113,6 +141,31 @@ function ollamaAnalyzeHostPlugin(): Plugin {
             sendJson(res, 400, {
               ok: false,
               error: "The Job IDE host could not read the resume request.",
+            });
+          }
+        })();
+      });
+      server.middlewares.use(DECISION_EXPORT_HOST_PATH, (req, res, next) => {
+        if (req.method !== "POST") {
+          next();
+          return;
+        }
+        void (async () => {
+          try {
+            const raw = await readBody(req);
+            let jsonl = "";
+            if (raw.trim()) {
+              const parsed = JSON.parse(raw) as unknown;
+              if (parsed && typeof parsed === "object" && typeof (parsed as { jsonl?: unknown }).jsonl === "string") {
+                jsonl = (parsed as { jsonl: string }).jsonl;
+              }
+            }
+            const result = writeDecisionExport(jsonl);
+            sendJson(res, result.ok ? 200 : 400, result);
+          } catch {
+            sendJson(res, 400, {
+              ok: false,
+              error: "The Job IDE host could not read the decision export request.",
             });
           }
         })();

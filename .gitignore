@@ -5,6 +5,8 @@ release/
 ledger.json
 ledger.json.tmp
 analysis-cache.json
+decisions.jsonl
+decisions.jsonl.tmp
 private/
 catalog/jobs.sqlite
 catalog/jobs.sqlite-journal

@@ -44,6 +44,38 @@ function ledgerFile() {
   return path.join(app.getPath("userData"), "ledger.json");
 }
 
+function decisionsExportFile() {
+  return path.join(app.getPath("userData"), "decisions.jsonl");
+}
+
+function countJsonlRows(jsonl) {
+  return String(jsonl)
+    .split("\n")
+    .filter((line) => line.trim()).length;
+}
+
+function writeDecisionExport(jsonl) {
+  if (typeof jsonl !== "string") {
+    return { ok: false, error: "Decision export needs JSONL text." };
+  }
+  if (jsonl.includes("\0")) {
+    return { ok: false, error: "Decision export JSONL is not plain text." };
+  }
+  if (Buffer.byteLength(jsonl, "utf8") > 8 * 1024 * 1024) {
+    return { ok: false, error: "Decision export is larger than 8388608 bytes." };
+  }
+  const file = decisionsExportFile();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temporary = `${file}.tmp`;
+    fs.writeFileSync(temporary, jsonl);
+    fs.renameSync(temporary, file);
+    return { ok: true, path: file, rows: countJsonlRows(jsonl) };
+  } catch {
+    return { ok: false, error: `Decision export could not be written at ${file}.` };
+  }
+}
+
 function readLedger() {
   const file = ledgerFile();
   if (!fs.existsSync(file)) return { snapshot: null, error: null };
@@ -313,6 +345,7 @@ app.whenReady().then(() => {
   ipcMain.handle("ollama:health", () => checkOllamaHealth());
   ipcMain.handle("ollama:analyze", (_event, input) => analyzeMatchOnHost(input));
   ipcMain.handle("resume:read", (_event, resumePath) => readResumeFile(resumePath));
+  ipcMain.handle("decisions:export", (_event, jsonl) => writeDecisionExport(jsonl));
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
