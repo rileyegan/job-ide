@@ -5,13 +5,13 @@ Two steps, both through polite-fetch.py:
 
   discover  Open the company website, find the careers page, and read which
             job system it uses (Greenhouse, Lever, Ashby, Workday, Apple,
-            and others) from the links and scripts on the page. Verify the
-            system's list with one call. Record the board only when that
-            call answers.
+            Taleo, jobs2web, and others) from the links and scripts on the
+            page. Verify the system's list with one call. Record the board
+            only when that call answers.
   fetch     Refetch each recorded board no more than once per --min-hours.
-            Large paged lists (Workday, Apple) resume where the last run
-            stopped. An opening is marked missing only after a full pass
-            that no longer lists it.
+            Large paged lists (Workday, Apple, Taleo, jobs2web) resume where
+            the last run stopped. An opening is marked missing only after a
+            full pass that no longer lists it.
 
 Results go to jobs.sqlite next to this file. It is local and gitignored.
 
@@ -521,6 +521,315 @@ def read_jsonld(gate, token: str, cursor: int, max_pages: int) -> ReadResult:
     return ReadResult("ok", jsonld_postings(reply.text(), token))
 
 
+_TALEO_HOST = re.compile(r"^[a-z0-9-]+\.taleo\.net$")
+_TALEO_SECTION = re.compile(r"^[A-Za-z0-9]+$")
+_JOBS2WEB_HOST = re.compile(r"^[a-z0-9-]+\.jobs2web\.com$")
+_DATE = re.compile(r"^[A-Z][a-z]{2} \d{1,2}, \d{4}$")
+_JOB_NUMBER = re.compile(r"^\d{4,}(?:-\d+)?$")
+
+
+def _js_strings(text: str, marker: str) -> list[str]:
+    """Read the single-quoted strings in one Taleo fillList call."""
+    start = text.find(marker)
+    if start < 0:
+        alt = marker.replace("'", '"')
+        start = text.find(alt)
+        if start < 0:
+            return []
+        quote = '"'
+    else:
+        quote = "'"
+    i = text.find("[", start)
+    if i < 0:
+        return []
+    i += 1
+    vals: list[str] = []
+    while i < len(text):
+        while i < len(text) and text[i] in " \n\r\t,":
+            i += 1
+        if i >= len(text) or text[i] == "]":
+            break
+        if text[i] != quote:
+            break
+        i += 1
+        buf: list[str] = []
+        while i < len(text):
+            char = text[i]
+            if char == "\\" and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if char == quote:
+                i += 1
+                break
+            buf.append(char)
+            i += 1
+        raw = "".join(buf)
+        vals.append(html_lib.unescape(urllib.parse.unquote(raw)))
+    return vals
+
+
+def taleo_openings(page_html: str, host: str, section: str) -> tuple[list[dict], int | None]:
+    """Jobs embedded in a Taleo career-section list. Total is the 'N jobs found' count."""
+    marker = "api.fillList('requisitionListInterface', 'listRequisition',"
+    vals = _js_strings(page_html, marker)
+    starts: list[int] = []
+    for i in range(0, max(0, len(vals) - 4)):
+        ident, title = vals[i], vals[i + 1]
+        if not ident.isdigit() or len(ident) < 4 or len(title) < 3 or not re.search(r"[A-Za-z]", title):
+            continue
+        if vals[i + 2] == ident and vals[i + 3] == title and vals[i + 4] == ident:
+            starts.append(i)
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for n, start in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(vals)
+        chunk = vals[start:end]
+        taleo_id, title = chunk[0], chunk[1].strip()
+        req = next((field for field in chunk[5:] if _JOB_NUMBER.match(field) and field != taleo_id), "")
+        external = req or taleo_id
+        if external in seen or not title:
+            continue
+        seen.add(external)
+        posted = next((field for field in chunk if _DATE.match(field)), None)
+        location = next(
+            (field.strip() for field in chunk
+             if field and field.strip() != title and not _DATE.match(field) and len(field) < 120
+             and ("Chicago" in field or "County" in field or " IL" in field or "Washington" in field)),
+            None,
+        )
+        job_key = req or taleo_id
+        rows.append({
+            "external_id": f"{section}:{external}",
+            "title": title,
+            "location": location,
+            "workplace": None,
+            "posted": posted,
+            "url": f"https://{host}/careersection/{section}/jobdetail.ftl?job={urllib.parse.quote(job_key)}&lang=en",
+        })
+    found = re.search(r"(\d+)\s+jobs found", page_html, re.I)
+    return rows, int(found.group(1)) if found else None
+
+
+def _hidden_fields(page_html: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for match in re.finditer(r"<input[^>]*>", page_html, re.I):
+        tag = match.group(0)
+        name = re.search(r'name="([^"]+)"', tag)
+        if not name:
+            continue
+        kind = re.search(r'type="([^"]+)"', tag)
+        if kind and kind.group(1).lower() not in ("hidden", "text"):
+            continue
+        value = re.search(r'value="([^"]*)"', tag)
+        fields[html_lib.unescape(name.group(1))] = html_lib.unescape(value.group(1)) if value else ""
+    return fields
+
+
+def _taleo_sections(gate, host: str, session) -> list[str]:
+    """Career-section ids linked from the Taleo host. Empty when the host names none."""
+    reply = gate.request(f"https://{host}/", conditional=False, opener=session, max_bytes=1_500_000)
+    text = reply.text() if reply.ok else ""
+    if reply.ok:
+        text += " " + (reply.url or "")
+    found = re.findall(r"/careersection/([A-Za-z0-9]+)/", text)
+    sections: list[str] = []
+    for section in found:
+        if section not in sections:
+            sections.append(section)
+    return sections
+
+
+def _read_taleo_section(gate, host: str, section: str, cursor: int, max_pages: int, session) -> ReadResult:
+    list_url = f"https://{host}/careersection/{section}/jobsearch.ftl?lang=en"
+    reply = gate.request(list_url, conditional=False, opener=session, max_bytes=2_000_000)
+    if not reply.ok:
+        list_url = f"https://{host}/careersection/{section}/joblist.ftl?lang=en"
+        reply = gate.request(list_url, conditional=False, opener=session, max_bytes=2_000_000)
+    if not reply.ok:
+        return _fail(reply)
+    text = reply.text()
+    rows, total = taleo_openings(text, host, section)
+    if not rows and total is None:
+        return ReadResult("not_a_list", note="no Taleo job list on the page")
+    page_url = reply.url or list_url
+    # The list's own page-size control. 100 is the largest size the form offers.
+    if total is not None and len(rows) < total:
+        fields = _hidden_fields(text)
+        fields["dropListSize"] = "100"
+        fields["listRequisition.size"] = "100"
+        fields["rlPager.currentPage"] = "1"
+        fields["ftlinterfaceid"] = "requisitionListInterface"
+        fields["ftlscriptid"] = "actNbElementByPage"
+        bigger = gate.request(
+            page_url,
+            "POST",
+            urllib.parse.urlencode(fields).encode(),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "text/html",
+                "Referer": page_url,
+            },
+            opener=session,
+            max_bytes=2_000_000,
+            conditional=False,
+        )
+        if bigger.ok:
+            more, more_total = taleo_openings(bigger.text(), host, section)
+            if len(more) > len(rows):
+                rows, total, text, page_url = more, more_total or total, bigger.text(), bigger.url or page_url
+    # cursor is the next page. Page 1 is the GET above. A resumed pass keeps
+    # earlier pages, which were stored on the same sweep.
+    page = cursor or 1
+    pages_read = 0 if cursor else 1
+    if cursor:
+        rows = []
+    seen = {row["external_id"] for row in rows}
+    page_size = max(len(rows), 1)
+    while total is not None and page * page_size < total and pages_read < max_pages:
+        page += 1
+        fields = _hidden_fields(text)
+        fields["dropListSize"] = "100"
+        fields["rlPager.currentPage"] = str(page)
+        fields["ftlinterfaceid"] = "requisitionListInterface"
+        fields["ftlscriptid"] = "rlPager"
+        nxt = gate.request(
+            page_url,
+            "POST",
+            urllib.parse.urlencode(fields).encode(),
+            {
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "text/html",
+                "Referer": page_url,
+            },
+            opener=session,
+            max_bytes=2_000_000,
+            conditional=False,
+        )
+        if not nxt.ok:
+            kept = rows
+            return ReadResult("ok", kept, complete=False, cursor=page, note=nxt.outcome) if kept else _fail(nxt)
+        more, total_now = taleo_openings(nxt.text(), host, section)
+        if total_now is not None:
+            total = total_now
+        added = 0
+        for row in more:
+            if row["external_id"] not in seen:
+                seen.add(row["external_id"])
+                rows.append(row)
+                added += 1
+        text = nxt.text()
+        page_url = nxt.url or page_url
+        pages_read += 1
+        if added == 0:
+            break
+    complete = total is None or (not cursor and len(seen) >= total) or (cursor and pages_read > 0 and page * page_size >= (total or 0))
+    if total is not None and not cursor and len(seen) < total and pages_read >= max_pages:
+        complete = False
+    next_cursor = 0 if complete else page + 1
+    return ReadResult("ok", rows, complete=complete, cursor=next_cursor)
+
+
+def read_taleo(gate, token: str, cursor: int, max_pages: int) -> ReadResult:
+    """token is host or host|section. A host with no section reads each section it links."""
+    host, _, section = token.partition("|")
+    host = host.lower()
+    if not _TALEO_HOST.match(host) or (section and not _TALEO_SECTION.match(section)):
+        return ReadResult("failed", note="Taleo token is not a career-section host")
+    session = gate.session()
+    sections = [section] if section else _taleo_sections(gate, host, session)
+    if not sections:
+        return ReadResult("not_a_list", note="no career section on the Taleo host")
+    rows: list[dict] = []
+    complete = True
+    last_fail: ReadResult | None = None
+    for item in sections:
+        read = _read_taleo_section(gate, host, item, cursor if section else 0, max_pages, session)
+        if read.outcome != "ok":
+            last_fail = read
+            complete = False
+            continue
+        rows.extend(read.openings)
+        if not read.complete:
+            complete = False
+    if not rows and last_fail is not None:
+        return last_fail
+    return ReadResult("ok", rows, complete=complete, cursor=0 if complete else cursor)
+
+
+def jobs2web_openings(page_html: str, host: str) -> list[dict]:
+    """Jobs listed as tiles on a jobs2web search page."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for match in re.finditer(r'<li class="job-tile job-id-(\d+)[^"]*"[^>]*data-url="([^"]+)"', page_html):
+        job_id, path = match.group(1), html_lib.unescape(match.group(2))
+        if job_id in seen:
+            continue
+        end = page_html.find('<li class="job-tile', match.end())
+        block = page_html[match.start(): end if end != -1 else match.start() + 8000]
+        desk = block.split("sub-section-tablet")[0]
+        title_match = re.search(r'class="jobTitle-link[^"]*"[^>]*>\s*([^<]+)', desk)
+        if not title_match:
+            continue
+        def field(name: str, source: str = block, ident: str = job_id) -> str:
+            found = re.search(rf'id="job-{ident}-desktop-section-{name}-value">(.*?)</div>', source, re.S)
+            if not found:
+                return ""
+            return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", found.group(1))).strip()
+        req = field("customfield2")
+        seen.add(job_id)
+        rows.append({
+            "external_id": job_id,
+            "title": html_lib.unescape(re.sub(r"\s+", " ", title_match.group(1)).strip()),
+            "location": field("location") or None,
+            "workplace": None,
+            "posted": field("date") or None,
+            "url": urllib.parse.urljoin(f"https://{host}/", path),
+        })
+    return rows
+
+
+def read_jobs2web(gate, token: str, cursor: int, max_pages: int) -> ReadResult:
+    """token is a jobs2web host. Pages of 25, walked by startrow."""
+    host = token.lower().strip()
+    if not _JOBS2WEB_HOST.match(host):
+        return ReadResult("failed", note="jobs2web token is not a jobs2web host")
+    rows: list[dict] = []
+    seen: set[str] = set()
+    start = cursor
+    total = None
+    for _ in range(max_pages):
+        url = (
+            f"https://{host}/search/?q=&sortColumn=referencedate"
+            f"&sortDirection=desc&startrow={start}"
+        )
+        reply = gate.request(url, conditional=False, max_bytes=2_000_000)
+        if not reply.ok:
+            if rows:
+                return ReadResult("ok", rows, complete=False, cursor=start, note=reply.outcome)
+            return _fail(reply)
+        text = reply.text()
+        label = re.search(r"Showing\s+(\d+)\s+to\s+(\d+)\s+of\s+(\d+)\s+Jobs", text)
+        if label:
+            total = int(label.group(3))
+        batch = jobs2web_openings(text, host)
+        added = 0
+        for row in batch:
+            if row["external_id"] not in seen:
+                seen.add(row["external_id"])
+                rows.append(row)
+                added += 1
+        if not batch or added == 0:
+            return ReadResult("ok", rows, complete=True, cursor=0)
+        start += len(batch)
+        if total is not None and start >= total:
+            return ReadResult("ok", rows, complete=True, cursor=0)
+        if len(batch) < 25 and total is None:
+            return ReadResult("ok", rows, complete=True, cursor=0)
+    complete = total is not None and len(rows) >= total
+    return ReadResult("ok", rows, complete=complete, cursor=0 if complete else start)
+
+
 READERS = {
     "Greenhouse": read_greenhouse,
     "Lever": read_lever,
@@ -533,6 +842,8 @@ READERS = {
     "Breezy": read_breezy,
     "Personio": read_personio,
     "JobPosting markup": read_jsonld,
+    "Taleo": read_taleo,
+    "jobs2web": read_jobs2web,
 }
 
 
@@ -556,7 +867,8 @@ FINGERPRINTS: list[tuple[str, re.Pattern]] = [
     ("Personio", re.compile(r"//([a-z0-9-]+)\.jobs\.personio\.(de|com)", re.I)),
     ("SmartRecruiters", re.compile(r"(?:jobs|careers)\.smartrecruiters\.com/([A-Za-z0-9_-]+)", re.I)),
     ("iCIMS", re.compile(r"//([a-z0-9-]+)\.icims\.com", re.I)),
-    ("Taleo", re.compile(r"//([a-z0-9-]+)\.taleo\.net", re.I)),
+    ("Taleo", re.compile(r"//([a-z0-9-]+\.taleo\.net)(?:/careersection/([A-Za-z0-9]+))?", re.I)),
+    ("jobs2web", re.compile(r"//([a-z0-9-]+\.jobs2web\.com)", re.I)),
     ("SuccessFactors", re.compile(r"//([a-z0-9-]+\.successfactors\.(?:com|eu))", re.I)),
     ("Oracle Recruiting", re.compile(r"//([a-z0-9-]+\.fa\.[a-z0-9-]+\.oraclecloud\.com)", re.I)),
     ("Jobvite", re.compile(r"jobs\.jobvite\.com/([A-Za-z0-9_-]+)", re.I)),
@@ -596,14 +908,28 @@ def fingerprint(text: str) -> list[tuple[str, str]]:
                     continue
             elif system == "Personio":
                 token = f"{match.group(2).lower()}|{match.group(1).lower()}"
+            elif system == "Taleo":
+                host = match.group(1).lower()
+                if host in ("www.taleo.net", "taleo.net"):
+                    continue
+                section = match.group(2)
+                token = f"{host}|{section}" if section else host
             else:
                 token = urllib.parse.unquote(match.group(1)).strip("/.")
                 if token.lower() in NOT_TOKENS or len(token) < 2:
                     continue
+            if system == "SuccessFactors" and token.lower().startswith("rmkcdn."):
+                continue
             pair = (system, token)
             if pair not in found:
                 found.append(pair)
-    return found
+    section_hosts = {
+        token.split("|")[0] for system, token in found if system == "Taleo" and "|" in token
+    }
+    return [
+        pair for pair in found
+        if not (pair[0] == "Taleo" and "|" not in pair[1] and pair[1] in section_hosts)
+    ]
 
 
 class ScriptParser(HTMLParser):
@@ -687,33 +1013,51 @@ SECOND_HOP = re.compile(
 )
 
 
-def second_hop_link(page_url: str, page_html: str) -> str | None:
-    """Pick the link most likely to lead to the job list. A separate jobs host wins."""
+def hop_links(page_url: str, page_html: str, limit: int = 16) -> list[str]:
+    """Links on a careers page that may lead to a job list, best first."""
     parser = discover_pages.LinkParser()
     try:
         parser.feed(page_html)
     except Exception:
-        return None
+        return []
     here = urllib.parse.urlparse(page_url)
-    best: tuple[int, str] | None = None
-    for href, text in parser.links:
+    ranked: list[tuple[int, int, str]] = []
+    seen: set[str] = set()
+    for index, (href, text) in enumerate(parser.links):
         label = " ".join(text.split())
         absolute = urllib.parse.urljoin(page_url, href.strip()).split("#")[0]
         if not absolute.startswith("http") or absolute.rstrip("/") == page_url.split("#")[0].rstrip("/"):
+            continue
+        if absolute in seen:
             continue
         parsed = urllib.parse.urlparse(absolute)
         score = 0
         if SECOND_HOP.search(label):
             score += 3
-        if re.search(r"/(jobs?|job-search|jobsearch|openings|positions|search-results|opportunities)(/|\.|$)", parsed.path, re.I):
+        # A path that ends at /jobs or /careers is the list. A longer path that
+        # only contains "openings" is usually one office or one exemption class.
+        if re.search(r"/(jobs?|careers?)/?$", parsed.path, re.I):
+            score += 5
+        elif re.search(r"/(jobs?|job-search|jobsearch|openings|positions|search-results|opportunities)(/|\.|$)", parsed.path, re.I):
             score += 2
+        if re.search(r"\b(employment|jobs?)\b", label, re.I) and re.search(
+            r"(employment|jobs?|careers?|openings)", parsed.path, re.I
+        ):
+            score += 3
         if parsed.netloc != here.netloc and re.search(r"(career|jobs|recruit|talent|hire)", parsed.netloc, re.I):
             score += 2
         if score < 3:
             continue
-        if best is None or score > best[0]:
-            best = (score, absolute)
-    return best[1] if best else None
+        seen.add(absolute)
+        ranked.append((score, index, absolute))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    return [url for _, _, url in ranked[:limit]]
+
+
+def second_hop_link(page_url: str, page_html: str) -> str | None:
+    """Pick the link most likely to lead to the job list. A separate jobs host wins."""
+    links = hop_links(page_url, page_html, limit=1)
+    return links[0] if links else None
 
 
 # A link counts as a job when its parent folder is a job-list word, or the
@@ -818,7 +1162,7 @@ def text_links_host(text: str, expected: str) -> bool:
 
 
 def discover_one(gate, company: dict, verify_pages: int) -> dict:
-    """At most three page requests on the company's own site, then one check per system."""
+    """Read the company site and its careers page. A careers directory may add job-list links, each with one further hop."""
     start = gate.used
     result = {"company": company, "outcome": "none", "careers_url": None, "boards": [], "detected": [], "note": ""}
     home = gate.request(company["website"], max_bytes=1_500_000, conditional=False)
@@ -848,13 +1192,32 @@ def discover_one(gate, company: dict, verify_pages: int) -> dict:
                 result["careers_url"] = reply.url
     last_url, last_text = pages[-1]
     if careers and last_text and not fingerprint(last_url + last_text) and len(site_job_links(last_url, last_text)) < 2:
-        hop = second_hop_link(last_url, last_text)
-        if hop and not fingerprint(hop):
+        seen_pages = {url.rstrip("/") for url, _ in pages}
+        for hop in hop_links(last_url, last_text):
+            if hop.rstrip("/") in seen_pages:
+                continue
+            if fingerprint(hop):
+                pages.append((hop, ""))
+                seen_pages.add(hop.rstrip("/"))
+                continue
             deeper = gate.request(hop, max_bytes=1_500_000, conditional=False)
-            if deeper.ok:
-                pages.append((deeper.url, deeper.text()))
-        elif hop:
-            pages.append((hop, ""))
+            if not deeper.ok:
+                continue
+            pages.append((deeper.url, deeper.text()))
+            seen_pages.add(deeper.url.rstrip("/"))
+            if fingerprint(deeper.url + "\n" + deeper.text()) or len(site_job_links(deeper.url, deeper.text())) >= 2:
+                continue
+            nxt = second_hop_link(deeper.url, deeper.text())
+            if not nxt or nxt.rstrip("/") in seen_pages:
+                continue
+            if fingerprint(nxt):
+                pages.append((nxt, ""))
+                seen_pages.add(nxt.rstrip("/"))
+                continue
+            further = gate.request(nxt, max_bytes=1_500_000, conditional=False)
+            if further.ok:
+                pages.append((further.url, further.text()))
+                seen_pages.add(further.url.rstrip("/"))
     pairs: list[tuple[str, str, str]] = []
     for url, text in pages:
         for system, token in fingerprint(url + "\n" + text):
@@ -1272,6 +1635,16 @@ def self_check() -> None:
     assert second_hop_link("https://e.com/careers", '<a href="/careers/openings">View all jobs</a>') == "https://e.com/careers/openings"
     assert second_hop_link("https://e.com/careers", '<a href="https://careers.e.com/index.php">View Open Opportunities</a>') == \
         "https://careers.e.com/index.php"
+    directory = (
+        '<a href="/service/current-exempt-openings">Shakman Exempt Current Openings</a>'
+        '<a href="/service/jobs">Career Opportunities</a>'
+        '<a href="/service/health-employment-information">Health Employment Information</a>'
+        '<a href="https://health.example/careers/">Human Resources</a>'
+    )
+    assert second_hop_link("https://county.example/service-groups/jobs", directory) == "https://county.example/service/jobs"
+    hops = hop_links("https://county.example/service-groups/jobs", directory)
+    assert "https://county.example/service/health-employment-information" in hops, hops
+    assert "https://health.example/careers/" in hops, hops
     assert ("Lever", "acme") in fingerprint('{"url":"https:\\/\\/jobs.lever.co\\/acme"}')
     listing = '''
       <a href="/job_listing/maintenance-technician-nights/">Maintenance Technician</a>
@@ -1294,6 +1667,42 @@ def self_check() -> None:
     assert text_links_host('<a href="https://jobs.apple.com/en-us">Jobs</a>', "jobs.apple.com")
     assert not text_links_host("https://notjobs.apple.com/ https://jobs.apple.com.evil.com/", "jobs.apple.com")
     assert not text_links_host("the page mentions jobs.apple.com with no link", "jobs.apple.com")
+    taleo_link = fingerprint('<a href="https://chicago.taleo.net/careersection/100/jobsearch.ftl">Jobs</a>')
+    assert ("Taleo", "chicago.taleo.net|100") in taleo_link, taleo_link
+    assert not any(token == "www.taleo.net" for _, token in fingerprint('<a href="https://www.taleo.net/">Taleo</a>'))
+    assert ("jobs2web", "illinois.jobs2web.com") in fingerprint('<a href="https://illinois.jobs2web.com/">Jobs</a>')
+    assert not any(system == "SuccessFactors" for system, _ in fingerprint(
+        '<script src="https://rmkcdn.successfactors.com/x.js"></script>'
+    ))
+    taleo_page = """
+    api.fillList('requisitionListInterface', 'listRequisition', ['false','false','false','209203','ADMINISTRATIVE ASSISTANT','209203','ADMINISTRATIVE ASSISTANT','209203','209203','209203','209203','209203','%2451,936','Dec 15, 2026','421682','Apply','209816','LEAD FORENSIC SCIENTIST','209816','LEAD FORENSIC SCIENTIST','209816','209816','209816','209816','209816','%2490,144','Dec 16, 2026','410408-3','Apply']);
+    Search Results (2 jobs found)
+    """
+    taleo_rows, taleo_total = taleo_openings(taleo_page, "chicago.taleo.net", "100")
+    assert taleo_total == 2, taleo_total
+    assert [row["title"] for row in taleo_rows] == ["ADMINISTRATIVE ASSISTANT", "LEAD FORENSIC SCIENTIST"], taleo_rows
+    assert taleo_rows[0]["external_id"] == "100:421682", taleo_rows[0]
+    assert taleo_rows[0]["posted"] == "Dec 15, 2026", taleo_rows[0]
+    assert "job=421682" in taleo_rows[0]["url"], taleo_rows[0]
+    tile = '''
+    <li class="job-tile job-id-1459132300" data-url="/job/Chicago-Program-Evaluation-Bureau-Chief-IL-60607/1459132300/">
+      <div class="sub-section-desktop">
+        <a class="jobTitle-link" href="/job/Chicago-Program-Evaluation-Bureau-Chief-IL-60607/1459132300/">
+          Program Evaluation Bureau Chief
+        </a>
+        <div id="job-1459132300-desktop-section-location-value">Chicago, IL, US, 60607</div>
+        <div id="job-1459132300-desktop-section-date-value">Dec 16, 2026</div>
+        <div id="job-1459132300-desktop-section-customfield2-value">60779</div>
+      </div>
+      <div class="sub-section-tablet"></div>
+    </li>
+    '''
+    web_rows = jobs2web_openings(tile, "illinois.jobs2web.com")
+    assert len(web_rows) == 1, web_rows
+    assert web_rows[0]["title"] == "Program Evaluation Bureau Chief", web_rows[0]
+    assert web_rows[0]["location"] == "Chicago, IL, US, 60607", web_rows[0]
+    assert web_rows[0]["external_id"] == "1459132300", web_rows[0]
+    assert web_rows[0]["url"].endswith("/1459132300/"), web_rows[0]
     polite.self_check()
     print("harvest self-check ok")
 
