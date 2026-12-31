@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P1.5
+current_step: P2.1
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P1.4"
+last_completed: "P1.5"
 ---
 
 # Job IDE relay packet
@@ -74,13 +74,13 @@ last_completed: "P1.4"
 
 ### P1.5 — Home summary strip
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Add a summary strip: counts for new/undecided, interested, passed/parked, applied. Discovery loop is “done” when undecided is empty or only parked remain (document that rule in the UI or README).
 - **Checks:**
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Counts are derived from snapshot data in code (not hard-coded)
-- **Evidence:** _(empty until run)_
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+  - [x] Counts are derived from snapshot data in code (not hard-coded)
+- **Evidence:** `npx vitest run src/core/summary.test.ts --reporter=verbose` — 7 passed: empty snapshot zeros and discovery done; mixed open/interested/passed/parked/applied/replied buckets; counts change when a role moves from open to interested; each journey decision leaves undecided; only parked remaining counts as discovery done. `npm test` — 6 files, 39 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. `src/core/summary.ts` `summarizeJourney` counts `open` as new/undecided, `interested`, `passed`+`parked`, and applied-or-later (or any role with a ledger row) from `snapshot.requisitions` and `snapshot.ledger`. `src/ui/SummaryStrip.tsx` renders those values; none of the four counts are literals. README and the strip copy state that discovery is done when no new or undecided roles remain, or when only Maybe later (parked) roles are left. Browser check at http://127.0.0.1:5173/: empty strip 0/0/0/0; Acme / Staff Engineer made New / undecided 1; Interested moved it to Interested 1; Beta / Analyst Maybe later made Passed / parked 1 and showed the parked-done status; recording resume v1 moved Applied to 1; reload kept Passed / parked 1 and Applied 1. Desktop detail scroll kept the strip on screen.
 
 ---
 

@@ -23,6 +23,7 @@ import { BootSplash } from "./BootSplash";
 import { ConnectorsColumn } from "./ConnectorsColumn";
 import { DetailColumn } from "./DetailColumn";
 import { QueryColumn } from "./QueryColumn";
+import { SummaryStrip } from "./SummaryStrip";
 
 function newId(): string {
   return crypto.randomUUID();
@@ -182,6 +183,7 @@ export function App() {
           </button>
         </div>
       </header>
+      <SummaryStrip snapshot={snapshot} />
       <div className={setupOpen ? "workspace setup-open" : "workspace"}>
         {setupOpen ? (
           <ConnectorsColumn

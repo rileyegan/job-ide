@@ -1,3 +1,4 @@
+import { summarizeJourney } from "../core/summary";
 import type { Snapshot } from "../core/types";
 
 export function BootSplash({
@@ -11,16 +12,16 @@ export function BootSplash({
   snapshot: Snapshot | null;
   onContinue: () => void;
 }) {
+  const summary = snapshot ? summarizeJourney(snapshot) : null;
   const roles = snapshot?.requisitions.length ?? 0;
-  const applied = snapshot?.ledger.length ?? 0;
-  const showCounts = !loading && !error && snapshot != null;
+  const showCounts = !loading && !error && snapshot != null && summary != null;
 
   return (
     <div className="boot">
       <h1>Job IDE</h1>
       {loading ? <p>Opening the ledger…</p> : null}
       {error ? <p className="error">{error}</p> : null}
-      {showCounts ? (
+      {showCounts && summary ? (
         <dl className="boot-counts">
           <div>
             <dt>Roles</dt>
@@ -28,11 +29,11 @@ export function BootSplash({
           </div>
           <div>
             <dt>Interested</dt>
-            <dd>Not recorded yet</dd>
+            <dd>{summary.interested}</dd>
           </div>
           <div>
             <dt>Applied</dt>
-            <dd>{applied}</dd>
+            <dd>{summary.applied}</dd>
           </div>
         </dl>
       ) : null}
