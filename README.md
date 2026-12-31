@@ -26,6 +26,10 @@ The home summary strip counts new or undecided roles, interested roles, passed o
 
 Match analysis later in this app talks to a local Ollama server. The default model is `qwen2.5:7b`, the same fast-start tag gagoo uses. Job IDE does not start Ollama for you, and it does not import the gagoo app. If Ollama is down, Job IDE still opens: filter, fetch, interest, and apply keep working, and the workspace shows setup copy instead of blocking the session.
 
+The match prompt lives in this repo at `prompts/job-match.md`. That file tells the model to return JSON-only advisory output: must-haves with met/unmet and a quote, gaps, stretch, a short summary, and confidence. The reply is advice for the person using Job IDE. It does not set Interested, Not for me, Maybe later, or Applied. Pay and visa stay unchecked when the posting did not list them; the prompt forbids inventing those fields.
+
+Job IDE specializes the local stack with that prompt and, optionally, a `prompts/Modelfile` built `FROM qwen2.5:7b` with the same SYSTEM rules. Create the specialized tag with `ollama create job-match -f prompts/Modelfile` after the base pull. The health check still looks for `qwen2.5:7b`. gagoo stays a separate agent; this repo does not vendor gagoo Python sources.
+
 Install Ollama once per machine, start the server, then pull the default model. On a Mac with Homebrew:
 
 ```bash
@@ -48,6 +52,10 @@ ollama serve
 # Pull the default Job IDE model (same tag as gagoo's fast start).
 # Downloads weights into Ollama's local store. Does not change Job IDE files.
 ollama pull qwen2.5:7b
+
+# Optional: from the Job IDE repo root, bake the match SYSTEM rules into job-match.
+# Reads prompts/Modelfile (FROM qwen2.5:7b + SYSTEM). Does not import gagoo.
+ollama create job-match -f prompts/Modelfile
 ```
 
 Verify the server and the model:
@@ -57,6 +65,7 @@ Verify the server and the model:
 curl http://127.0.0.1:11434
 
 # Lists pulled models. qwen2.5:7b should appear after the pull above.
+# job-match appears only if you ran the optional ollama create step.
 curl http://127.0.0.1:11434/api/tags
 ```
 

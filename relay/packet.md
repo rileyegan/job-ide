@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.2
+current_step: P4.3
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.1"
+last_completed: "P4.2"
 ---
 
 # Job IDE relay packet
@@ -142,13 +142,13 @@ last_completed: "P4.1"
 
 ### P4.2 — Specialize without importing gagoo
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Add prompt files under this repo (e.g. `prompts/job-match.md`). Optionally add a `Modelfile` (`FROM` base tag + SYSTEM) and document `ollama create job-match`. Do **not** vendor gagoo Python sources.
 - **Checks:**
-  - [ ] Prompt file exists and states JSON-only advisory output
-  - [ ] No gagoo app sources copied into this repo
-  - [ ] README names the model/prompt approach
-- **Evidence:** _(empty until run)_
+  - [x] Prompt file exists and states JSON-only advisory output
+  - [x] No gagoo app sources copied into this repo
+  - [x] README names the model/prompt approach
+- **Evidence:** `test -f prompts/job-match.md` succeeded. `rg -n "JSON-only advisory output" prompts/job-match.md prompts/Modelfile` matched `prompts/job-match.md` ("Reply with **JSON-only advisory output**" and the insufficient-input sentence) and `prompts/Modelfile` SYSTEM ("Reply with JSON-only advisory output: a single JSON object and nothing else."). `find . -iname '*gagoo*'` returned no files. Python files in the repo are only `catalog/*.py` (build-catalog, discover-career-pages, harvest-jobs, polite-fetch, search-careers, test-sourcing-methods); `rg -n -i "gagoo" --glob '*.py'` found no matches. gagoo is named only in README, relay packet, and the new prompt comments as a separate agent / do-not-import boundary. README section **Local Ollama** names the model/prompt approach: default tag `qwen2.5:7b`, prompt file `prompts/job-match.md` with JSON-only advisory output, optional `prompts/Modelfile` `FROM qwen2.5:7b`, and `ollama create job-match -f prompts/Modelfile`. Extra (not a P4.2 gate): `npm test` — 8 files, 56 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. No Ollama chat client, parser, or Analyze match UI in this step.
 
 ### P4.3 — Host Ollama client
 
