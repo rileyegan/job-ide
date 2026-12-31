@@ -388,6 +388,55 @@ label {
   padding: 0.7rem;
 }
 
+.advisory {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.advisory-panel {
+  display: grid;
+  gap: 0.45rem;
+  border: 1px solid var(--line);
+  padding: 0.7rem;
+  background: var(--panel-2);
+}
+
+.advisory-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.advisory-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advisory-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+}
+
+.must-have {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.must-have.met { color: var(--exact); }
+.must-have.unmet { color: var(--warn); }
+
+.advisory h4 {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .text-button {
   background: transparent;
   border-color: transparent;

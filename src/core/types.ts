@@ -83,6 +83,34 @@ export interface Requisition {
   notes: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  lastAnalysis?: StoredMatchAnalysis | null;
+}
+
+export type MustHaveStatus = "met" | "unmet";
+
+export interface MatchMustHave {
+  requirement: string;
+  status: MustHaveStatus;
+  quote: string;
+}
+
+export interface MatchStretch {
+  isStretch: boolean;
+  sentence: string;
+}
+
+export interface MatchAnalysis {
+  mustHaves: MatchMustHave[];
+  gaps: string[];
+  stretch: MatchStretch;
+  summary: string;
+  confidence: number;
+}
+
+export interface StoredMatchAnalysis {
+  analyzedAt: string;
+  model: string;
+  analysis: MatchAnalysis;
 }
 
 export interface Posting {

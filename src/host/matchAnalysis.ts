@@ -1,28 +1,11 @@
+import type { MatchAnalysis, MatchMustHave, MatchStretch } from "../core/types";
+
+export type { MatchAnalysis, MatchMustHave, MatchStretch, MustHaveStatus } from "../core/types";
+
 export const MATCH_ANALYSIS_PARSE_ERROR =
   "Match analysis reply was not valid JSON for the match schema.";
 export const MATCH_ANALYSIS_INVENTED_PAY_VISA_ERROR =
   "Match analysis invented pay or visa when those fields were unchecked.";
-
-export type MustHaveStatus = "met" | "unmet";
-
-export interface MatchMustHave {
-  requirement: string;
-  status: MustHaveStatus;
-  quote: string;
-}
-
-export interface MatchStretch {
-  isStretch: boolean;
-  sentence: string;
-}
-
-export interface MatchAnalysis {
-  mustHaves: MatchMustHave[];
-  gaps: string[];
-  stretch: MatchStretch;
-  summary: string;
-  confidence: number;
-}
 
 export interface MatchAnalysisContext {
   resumeText?: string;

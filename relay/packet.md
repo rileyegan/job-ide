@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.5
+current_step: P4.6
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P4.4"
+last_completed: "P4.5"
 ---
 
 # Job IDE relay packet
@@ -172,13 +172,13 @@ last_completed: "P4.4"
 
 ### P4.5 — Analyze match UI
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Role detail: **Analyze match** control. Show advisory panel. Never auto-set interest or apply. Optionally store last analysis on the requisition with model name + timestamp.
 - **Checks:**
-  - [ ] UI does not call interest/apply setters from analyze success
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] UI does not call interest/apply setters from analyze success
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** `npx vitest run src/ui/analyzeMatchUi.test.ts src/core/analyzeMatchStore.test.ts --reporter=verbose` — 8 passed. UI source test: `AnalyzeMatchPanel` calls `analyzeMatch` and `onStore` only; it does not call `onSetJourneyStatus`, `onAddLedger`, `recordInterest`, `addLedgerEntry`, or `setJourneyStatus`. App `onStoreMatchAnalysis` calls `recordMatchAnalysis` only. Store tests: recording analysis keeps `interested` and an empty ledger; recording on an applied role keeps `applied` and the existing ledger row; parse of a v1 snapshot with no `lastAnalysis` still loads. `npm test` — 12 files, 87 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. Role detail now has **Analyze match**, a resume-text box, and an advisory panel. Success stores `lastAnalysis` with model name and timestamp on the requisition and does not change interest or apply. Browser check at http://127.0.0.1:5173/: with Ollama down, Analyze match showed `Ollama is not reachable at 127.0.0.1:11434.` and left Acme / Staff Engineer Open with Interested 0 and Applied 0. With a local analyze host returning valid JSON, the advisory panel showed `qwen2.5:7b · Dec 31, 2026 · confidence 0.41`, must-haves, gaps, and stretch; status stayed Open; reload kept the stored analysis; Interested still worked afterward.
 
 ### P4.6 — Resume source config
 

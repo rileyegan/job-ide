@@ -12,6 +12,7 @@ import {
   importGreenhouse,
   parseSnapshot,
   recordInterest,
+  recordMatchAnalysis,
   removeBoard,
   removeRequisition,
   search,
@@ -262,6 +263,7 @@ export function App() {
               }),
             )
           }
+          onStoreMatchAnalysis={(input) => setSnapshot((current) => recordMatchAnalysis(current, input))}
           onRemove={(id) => {
             setSnapshot((current) => removeRequisition(current, id));
             setSelectedId(null);

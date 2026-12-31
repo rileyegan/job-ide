@@ -3,6 +3,7 @@ import type { ParsedGreenhouseJob } from "./greenhouse";
 import { assertBoardToken } from "./greenhouse";
 import { locationKey, nameKey, titleKey } from "./normalize";
 import { buildPlan } from "./plan";
+import { validateMatchAnalysis } from "../host/matchAnalysis";
 import type {
   Channel,
   Company,
@@ -12,6 +13,7 @@ import type {
   InterestEvent,
   JourneyStatus,
   LedgerEntry,
+  MatchAnalysis,
   Posting,
   RemotePolicy,
   ReqStatus,
@@ -21,6 +23,7 @@ import type {
   Snapshot,
   Stage,
   StageEvent,
+  StoredMatchAnalysis,
   VisaStatus,
 } from "./types";
 import { SNAPSHOT_VERSION } from "./types";
@@ -151,7 +154,26 @@ export function parseSnapshot(raw: unknown): Snapshot | null {
   const snapshot = raw as Snapshot;
   snapshot.interests = collapseCurrentInterests(parsedInterests);
   backfillInterestsFromJourney(snapshot);
+  for (const role of snapshot.requisitions) {
+    if (!role || typeof role !== "object") continue;
+    role.lastAnalysis = parseStoredMatchAnalysis(role.lastAnalysis);
+  }
   return snapshot;
+}
+
+function parseStoredMatchAnalysis(raw: unknown): StoredMatchAnalysis | null {
+  if (raw == null) return null;
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.analyzedAt !== "string" || !record.analyzedAt.trim()) return null;
+  if (typeof record.model !== "string" || !record.model.trim()) return null;
+  const analysis = validateMatchAnalysis(record.analysis);
+  if (!analysis) return null;
+  return {
+    analyzedAt: record.analyzedAt,
+    model: record.model.trim(),
+    analysis,
+  };
 }
 
 function cloneSnapshot(snapshot: Snapshot): Snapshot {
@@ -490,6 +512,27 @@ export interface RoleFactsInput {
   visa: VisaStatus;
   department: string;
   notes: string;
+}
+
+export interface MatchAnalysisRecordInput {
+  requisitionId: string;
+  analyzedAt: string;
+  model: string;
+  analysis: MatchAnalysis;
+}
+
+export function recordMatchAnalysis(snapshot: Snapshot, input: MatchAnalysisRecordInput): Snapshot {
+  const analyzedAt = input.analyzedAt.trim();
+  const model = input.model.trim();
+  if (!analyzedAt) throw new Error("Match analysis needs a timestamp.");
+  if (!model) throw new Error("Match analysis needs a model name.");
+  const analysis = validateMatchAnalysis(input.analysis);
+  if (!analysis) throw new Error("Match analysis reply was not valid JSON for the match schema.");
+  const next = cloneSnapshot(snapshot);
+  const role = next.requisitions.find((item) => item.id === input.requisitionId);
+  if (!role) throw new Error("That role is not in the ledger.");
+  role.lastAnalysis = { analyzedAt, model, analysis };
+  return next;
 }
 
 export function updateRoleFacts(snapshot: Snapshot, input: RoleFactsInput): Snapshot {

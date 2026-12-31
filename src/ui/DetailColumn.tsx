@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { buildAnalyzeMatchInput } from "../core/analyzeInput";
 import { dateInputToIso } from "../core/dates";
 import { canSetJourneyStatus, currentInterest, fieldSourceFor, freshnessFor, isJourneyStatus } from "../core/ledger";
-import type { RoleFactsInput, StageInput } from "../core/ledger";
-import type { Channel, JourneyStatus, LedgerEntry, Snapshot, Stage, VisaStatus } from "../core/types";
+import type { MatchAnalysisRecordInput, RoleFactsInput, StageInput } from "../core/ledger";
+import type {
+  Channel,
+  JourneyStatus,
+  LedgerEntry,
+  MatchAnalysis,
+  Snapshot,
+  Stage,
+  StoredMatchAnalysis,
+  VisaStatus,
+} from "../core/types";
+import { analyzeMatch } from "../host/ollamaChat";
 import { formatWhen, freshnessLabel, money, statusLabel, todayInputValue } from "./format";
 
 interface DetailColumnProps {
@@ -19,6 +30,7 @@ interface DetailColumnProps {
   }) => void;
   onAddStage: (input: Omit<StageInput, "ids">) => void;
   onSetJourneyStatus: (requisitionId: string, status: JourneyStatus) => void;
+  onStoreMatchAnalysis: (input: MatchAnalysisRecordInput) => void;
   onRemove: (id: string) => void;
 }
 
@@ -111,6 +123,15 @@ export function DetailColumn(props: DetailColumnProps) {
         onResolve={(next) => props.onSetJourneyStatus(role.id, next)}
       />
 
+      <AnalyzeMatchPanel
+        key={`analyze-${role.id}`}
+        snapshot={props.snapshot}
+        roleId={role.id}
+        stored={role.lastAnalysis ?? null}
+        resumeVersion={ledger[0]?.resumeVersion ?? null}
+        onStore={props.onStoreMatchAnalysis}
+      />
+
       <section>
         <h3>Sources</h3>
         <ul className="source-list">
@@ -136,7 +157,7 @@ export function DetailColumn(props: DetailColumnProps) {
         </ul>
       </section>
 
-      <FactsForm key={role.id} roleId={role.id} role={role} onSave={props.onSaveFacts} />
+      <FactsForm key={`facts-${role.id}`} roleId={role.id} role={role} onSave={props.onSaveFacts} />
 
       <section className={role.status === "interested" ? "apply-record preferred" : "apply-record"}>
         <h3>What you sent</h3>
@@ -211,6 +232,109 @@ function ResolutionActions({
             : "No interest decision yet."}
       </p>
     </section>
+  );
+}
+
+function AnalyzeMatchPanel({
+  snapshot,
+  roleId,
+  stored,
+  resumeVersion,
+  onStore,
+}: {
+  snapshot: Snapshot;
+  roleId: string;
+  stored: StoredMatchAnalysis | null;
+  resumeVersion: string | null;
+  onStore: (input: MatchAnalysisRecordInput) => void;
+}) {
+  const [resumeText, setResumeText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = stored;
+
+  async function runAnalyze() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await analyzeMatch(buildAnalyzeMatchInput(snapshot, roleId, resumeText, resumeVersion));
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      onStore({
+        requisitionId: roleId,
+        analyzedAt: new Date().toISOString(),
+        model: result.model,
+        analysis: result.analysis,
+      });
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : "Match analysis failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="advisory" aria-labelledby={`analyze-${roleId}`}>
+      <h3 id={`analyze-${roleId}`}>Match analysis</h3>
+      <p className="hint">
+        Advisory only. Analyze match does not set Interested, Not for me, Maybe later, or Applied.
+      </p>
+      <label>
+        Resume text for this analysis
+        <textarea
+          rows={5}
+          value={resumeText}
+          onChange={(event) => setResumeText(event.target.value)}
+          placeholder="Paste the resume text to compare with this role."
+        />
+      </label>
+      <button type="button" disabled={busy} onClick={() => void runAnalyze()}>
+        {busy ? "Analyzing…" : "Analyze match"}
+      </button>
+      {error ? <p className="error">{error}</p> : null}
+      {shown ? <AdvisoryResult stored={shown} /> : <p className="hint">No match analysis stored for this role yet.</p>}
+    </section>
+  );
+}
+
+function AdvisoryResult({ stored }: { stored: StoredMatchAnalysis }) {
+  const analysis: MatchAnalysis = stored.analysis;
+  return (
+    <div className="advisory-panel">
+      <p className="advisory-meta">
+        {stored.model} · {formatWhen(stored.analyzedAt)} · confidence {analysis.confidence}
+      </p>
+      <p>{analysis.summary}</p>
+      <p>
+        Stretch: {analysis.stretch.isStretch ? "yes" : "no"}. {analysis.stretch.sentence}
+      </p>
+      <h4>Must-haves</h4>
+      {analysis.mustHaves.length === 0 ? (
+        <p className="hint">No must-haves were returned.</p>
+      ) : (
+        <ul className="advisory-list">
+          {analysis.mustHaves.map((item) => (
+            <li key={`${item.requirement}:${item.status}:${item.quote}`}>
+              <span className={item.status === "met" ? "must-have met" : "must-have unmet"}>{item.status}</span>
+              <span>{item.requirement}</span>
+              {item.quote ? <span className="hint">“{item.quote}”</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4>Gaps</h4>
+      {analysis.gaps.length === 0 ? (
+        <p className="hint">No gaps listed.</p>
+      ) : (
+        <ul className="advisory-list">
+          {analysis.gaps.map((gap) => (
+            <li key={gap}>{gap}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
