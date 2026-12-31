@@ -3,6 +3,7 @@ import { fetchGreenhouseBoard } from "../host/greenhouseClient";
 import { checkOllamaHealth, type OllamaHealth } from "../host/ollamaHealth";
 import { loadLedger, saveLedger } from "../host/persistence";
 import { EMPTY_FILTERS } from "../core/plan";
+import { evaluateRankingGates } from "../core/rankingGates";
 import {
   addBoard,
   addLedgerEntry,
@@ -132,6 +133,7 @@ export function App() {
   }, []);
 
   const result = useMemo(() => search(snapshot, filters, now), [snapshot, filters, now]);
+  const rankingGates = useMemo(() => evaluateRankingGates(snapshot), [snapshot]);
 
   async function runFetch() {
     setBusy(true);
@@ -243,6 +245,7 @@ export function App() {
           onRun={() => void runFetch()}
           selectedId={selectedId}
           onSelect={setSelectedId}
+          rankingNote={rankingGates.note}
         />
         <DetailColumn
           snapshot={snapshot}

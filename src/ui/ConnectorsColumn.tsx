@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { dateInputToIso } from "../core/dates";
 import type { ManualInput } from "../core/ledger";
 import { summarizeOutcomes } from "../core/outcomes";
+import { evaluateRankingGates } from "../core/rankingGates";
 import type { ConnectorId, RemotePolicy, Snapshot, VisaStatus } from "../core/types";
 import { exportDecisionsLocally } from "../host/decisionExport";
 import { todayInputValue } from "./format";
@@ -34,6 +35,7 @@ export function ConnectorsColumn({
   onAddManual,
 }: ConnectorsColumnProps) {
   const outcomes = summarizeOutcomes(snapshot);
+  const rankingGates = evaluateRankingGates(snapshot);
   const [token, setToken] = useState("");
   const [boardError, setBoardError] = useState<string | null>(null);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -250,6 +252,10 @@ export function ConnectorsColumn({
         <h2>Your record</h2>
         <p className="record">
           {outcomes.rolesAnswered} of {outcomes.rolesApplied} answered
+        </p>
+        <p className="hint">
+          Ranking floors: {rankingGates.appliedCount} of {rankingGates.appliedFloor} applied roles,{" "}
+          {rankingGates.interestOnlyCount} of {rankingGates.interestOnlyFloor} interest-only labels.
         </p>
         <ul className="channel-list">
           {outcomes.byChannel.map((row) => (

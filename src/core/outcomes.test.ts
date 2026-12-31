@@ -70,6 +70,7 @@ describe("outcomes", () => {
     });
     expect(summary.enoughToRank).toBe(false);
     expect(summary.note).toContain("too few");
+    expect(summary.note).toContain("interest-only");
   });
 
   it("treats a referral on any send as the channel for that role", () => {

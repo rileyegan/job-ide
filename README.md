@@ -115,7 +115,7 @@ On role detail, **Analyze match** sends the saved role fields, the text of the a
 
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 
-This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Fewer than 25 applied roles is too small a record to rank other roles, so the app does not put a percent on a role.
+This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Ranking needs 25 applied roles or 50 interest-only labels (Interested or Not for me). Maybe later does not count toward the interest-only floor. Until those floors pass and a ranking consumer exists, Job IDE leaves each role unranked and does not hide roles. The app does not put a percent on a role.
 
 ## Run it in a browser
 

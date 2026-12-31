@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P3.4
+current_step: P3.5
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P3.3"
+last_completed: "P3.4"
 ---
 
 # Job IDE relay packet
@@ -235,13 +235,13 @@ last_completed: "P3.3"
 
 ### P3.4 — Ranking gates
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Keep/extend “enough to rank” gates (e.g. applied ≥ 25; separate floor for interest-only). Do not re-rank or hide roles in-app until gates pass and a consumer exists.
 - **Checks:**
-  - [ ] Gate logic unit-tested
-  - [ ] UI or outcomes copy still refuses ranking when under floor
-  - [ ] `npm test` passes
-- **Evidence:** _(empty until run)_
+  - [x] Gate logic unit-tested
+  - [x] UI or outcomes copy still refuses ranking when under floor
+  - [x] `npm test` passes
+- **Evidence:** `npx vitest run src/core/rankingGates.test.ts src/core/outcomes.test.ts src/ui/rankingGatesUi.test.ts --reporter=verbose` — 13 passed: applied floor stays 25; interest-only floor is 50 current Interested or Not for me labels on roles with no apply row; Maybe later does not count; 24 applied or 49 interest-only labels stay under floor; 25 applied or 50 interest-only labels meet a floor but `mayRankOrHide` stays false because `RANKING_CONSUMER_PRESENT` is false; applying a role drops it from the interest-only count; changing Interested to Maybe later drops the label; a listed role stays in `search` hits after the applied floor is met. `src/core/outcomes.ts` `summarizeOutcomes` now uses `evaluateRankingGates` for `enoughToRank` and the note. Under-floor copy: "You have 0 applied roles and 0 interest-only labels (Interested or Not for me). Ranking needs 25 applied roles or 50 interest-only labels. That is too few to rank other roles. Job IDE leaves each role unranked and does not hide roles." `src/ui/QueryColumn.tsx` shows that note on the discovery results. Setup **Your record** shows `Ranking floors: N of 25 applied roles, M of 50 interest-only labels.` and the same note. `search` still sorts by freshness, company, and title. `npm test` — 21 files, 125 passed, 2 skipped (live boards and live Ollama). Extra: `npm run typecheck` — `tsc --noEmit` exit 0. README still states ranking needs those floors and that Job IDE leaves each role unranked and does not hide roles until a consumer exists. Browser check at http://127.0.0.1:5173/: empty ledger showed the under-floor refusal on Discover roles; Acme / Staff Engineer stayed listed after Interested; Setup showed `Ranking floors: 0 of 25 applied roles, 1 of 50 interest-only labels.` and the same refusal; reload kept Interested and the refusal copy.
 
 ### P3.5 — Consumer stub and closeout
 
