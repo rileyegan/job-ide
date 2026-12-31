@@ -87,7 +87,7 @@ h3 {
   height: 100vh;
   min-height: 100vh;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
 }
 
 .summary-strip {
@@ -125,6 +125,22 @@ h3 {
 .summary-rule {
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.ollama-status {
+  margin: 0;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.ollama-status.down {
+  color: var(--approx);
+}
+
+.ollama-status.ready {
+  color: var(--exact);
 }
 
 .topbar {

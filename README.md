@@ -22,6 +22,46 @@ After the boot splash, Job IDE opens the discovery path: set query filters, fetc
 
 The home summary strip counts new or undecided roles, interested roles, passed or parked roles, and applied roles from the saved ledger. Discovery is done when no new or undecided roles remain, or when only Maybe later (parked) roles are left.
 
+## Local Ollama
+
+Match analysis later in this app talks to a local Ollama server. The default model is `qwen2.5:7b`, the same fast-start tag gagoo uses. Job IDE does not start Ollama for you, and it does not import the gagoo app. If Ollama is down, Job IDE still opens: filter, fetch, interest, and apply keep working, and the workspace shows setup copy instead of blocking the session.
+
+Install Ollama once per machine, start the server, then pull the default model. On a Mac with Homebrew:
+
+```bash
+# =============================================================================
+# COMMAND GLOSSARY — tools used in this script
+# -----
+# brew    Homebrew package manager. Here: installs the Ollama CLI/app.
+# ollama  Local LLM runtime. Here: starts the server and pulls model weights.
+# curl    HTTP client. Here: checks that the local server answers.
+# =============================================================================
+
+# Install Ollama. Review the formula if you like.
+# Writes the Ollama app and CLI. Does not start the server.
+brew install ollama
+
+# Start a local HTTP server at 127.0.0.1:11434.
+# Leave this running in its own terminal. Does not send prompts off this machine.
+ollama serve
+
+# Pull the default Job IDE model (same tag as gagoo's fast start).
+# Downloads weights into Ollama's local store. Does not change Job IDE files.
+ollama pull qwen2.5:7b
+```
+
+Verify the server and the model:
+
+```bash
+# A running server answers with: Ollama is running
+curl http://127.0.0.1:11434
+
+# Lists pulled models. qwen2.5:7b should appear after the pull above.
+curl http://127.0.0.1:11434/api/tags
+```
+
+Job IDE checks `GET http://127.0.0.1:11434/api/tags` on boot. The desktop shell runs that check in the Electron main process. A browser session calls the same local address. A refused connection, timeout, or unreadable reply is treated as down: the rest of the app stays usable.
+
 Multi-step build work for journey, interest/apply, Ollama match analysis, and decision recording is orchestrated under `relay/` (one Cloud Agent session per step; full packet carried forward).
 
 This version has two connectors: Manual, and Greenhouse public boards. The board slug is the last piece of `boards.greenhouse.io/slug`. Pay and visa are fields you type. Greenhouse's public list does not include them, so those filters stay marked dropped and the rows stay visible as unchecked. Your answer rate is your own record. Fewer than 25 applied roles is too small a record to rank other roles, so the app does not put a percent on a role.

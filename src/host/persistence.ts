@@ -5,6 +5,7 @@ export interface JobIdeHost {
   load: () => Promise<{ snapshot: unknown | null; error: string | null }>;
   save: (snapshot: Snapshot) => Promise<void>;
   path: () => Promise<string>;
+  ollamaHealth?: () => Promise<import("./ollamaHealth").OllamaHealth>;
 }
 
 export interface LoadResult {

@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P4.1
+current_step: P4.2
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P2.4"
+last_completed: "P4.1"
 ---
 
 # Job IDE relay packet
@@ -132,13 +132,13 @@ last_completed: "P2.4"
 
 ### P4.1 — Machine contract and health check
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Document Ollama setup (serve + model pull, aligned with gagoo defaults such as `qwen2.5:7b`). Add an in-app or host health check against `127.0.0.1:11434`. If down, show setup copy; do not block the rest of Job IDE.
 - **Checks:**
-  - [ ] README documents install/verify
-  - [ ] Health-check code exists and fails soft
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] README documents install/verify
+  - [x] Health-check code exists and fails soft
+  - [x] `npm run typecheck` passes
+- **Evidence:** README section **Local Ollama** documents `brew install ollama`, `ollama serve` on `127.0.0.1:11434`, `ollama pull qwen2.5:7b` (gagoo fast-start tag), and verify with `curl http://127.0.0.1:11434` plus `curl http://127.0.0.1:11434/api/tags`. `src/host/ollamaHealth.ts` `probeOllama` GETs `http://127.0.0.1:11434/api/tags` with a 2s timeout and returns `{ reachable: false }` on refuse, timeout, non-OK, or unreadable body instead of throwing. `checkOllamaHealth` also catches host IPC failures. Electron main handles `ollama:health`; the browser session probes the same local address. `src/ui/OllamaStatus.tsx` shows setup copy when down and does not gate Continue, Query, Setup, interest, or apply. `npx vitest run src/host/ollamaHealth.test.ts --reporter=verbose` — 6 passed: default model present; reachable with model missing; fail soft when down; fail soft on 500 or unreadable body; fail soft on timeout; host probe rejection does not throw. Live probe with nothing on 11434: `probeOllama()` returned `{"reachable":false,"modelPresent":false,"models":[],"error":"Ollama is not reachable at 127.0.0.1:11434."}`; `curl` exit 7. `npm test` — 8 files, 56 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. Browser check at http://127.0.0.1:5173/: splash Continue was not blocked; workspace showed "Ollama is not reachable at 127.0.0.1:11434. Job IDE still works for filter, fetch, and triage. To set it up: install Ollama, run ollama serve, then ollama pull qwen2.5:7b. Verify with curl http://127.0.0.1:11434."; Setup opened and closed; Acme / Staff Engineer saved and marked Interested with Ollama still down.
 
 ### P4.2 — Specialize without importing gagoo
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchGreenhouseBoard } from "../host/greenhouseClient";
+import { checkOllamaHealth, type OllamaHealth } from "../host/ollamaHealth";
 import { loadLedger, saveLedger } from "../host/persistence";
 import { EMPTY_FILTERS } from "../core/plan";
 import {
@@ -22,6 +23,7 @@ import type { ConnectorId, Filters, Snapshot } from "../core/types";
 import { BootSplash } from "./BootSplash";
 import { ConnectorsColumn } from "./ConnectorsColumn";
 import { DetailColumn } from "./DetailColumn";
+import { OllamaStatus } from "./OllamaStatus";
 import { QueryColumn } from "./QueryColumn";
 import { SummaryStrip } from "./SummaryStrip";
 
@@ -44,6 +46,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [runNote, setRunNote] = useState<string | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [ollamaHealth, setOllamaHealth] = useState<OllamaHealth | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +106,28 @@ export function App() {
       window.removeEventListener("beforeunload", flush);
     };
   }, [snapshot, ready, allowSave]);
+
+  useEffect(() => {
+    let cancelled = false;
+    checkOllamaHealth().then(
+      (health) => {
+        if (!cancelled) setOllamaHealth(health);
+      },
+      () => {
+        if (!cancelled) {
+          setOllamaHealth({
+            reachable: false,
+            modelPresent: false,
+            models: [],
+            error: "Ollama is not reachable at 127.0.0.1:11434.",
+          });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const result = useMemo(() => search(snapshot, filters, now), [snapshot, filters, now]);
 
@@ -184,6 +209,7 @@ export function App() {
         </div>
       </header>
       <SummaryStrip snapshot={snapshot} />
+      <OllamaStatus health={ollamaHealth} />
       <div className={setupOpen ? "workspace setup-open" : "workspace"}>
         {setupOpen ? (
           <ConnectorsColumn
