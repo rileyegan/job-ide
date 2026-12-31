@@ -1,10 +1,10 @@
 ---
 plan_set: job-ide-journey-interest-ollama-matching
 order: [P1.1, P1.2, P1.3, P1.4, P1.5, P2.1, P2.2, P2.3, P2.4, P4.1, P4.2, P4.3, P4.4, P4.5, P4.6, P4.7, P3.1, P3.2, P3.3, P3.4, P3.5]
-current_step: P2.4
+current_step: P4.1
 status: in_progress
 feature_branch: "cursor/job-ide-boot-splash-2165"
-last_completed: "P2.3"
+last_completed: "P2.4"
 ---
 
 # Job IDE relay packet
@@ -118,13 +118,13 @@ last_completed: "P2.3"
 
 ### P2.4 — Plan 2 docs and freeze
 
-- **Status:** pending
+- **Status:** completed
 - **Execute prompt:** Update `README.md` for interest vs apply. Ensure snapshot versioning notes are accurate. No Ollama work in this step.
 - **Checks:**
-  - [ ] README distinguishes interest and apply
-  - [ ] `npm test` passes
-  - [ ] `npm run typecheck` passes
-- **Evidence:** _(empty until run)_
+  - [x] README distinguishes interest and apply
+  - [x] `npm test` passes
+  - [x] `npm run typecheck` passes
+- **Evidence:** README section **Interest and apply** states that interest and apply are two different writes. Interest is Interested / Not for me / Maybe later: one current event per role (`requisitionId`, `decidedAt`, `decision`, optional note, optional resume version), status `interested` / `passed` / `parked`, overwrite on a later decision, and no apply ledger row required. Apply is self-reported in **What you sent**: an explicit ledger row that moves the role to `applied`; Job IDE does not call ATS APIs or detect applications; interest is preferred but not required; apply may keep more than one ledger row; interest cannot be changed after an application is recorded. README section **Snapshot version** states saved ledgers use snapshot version `1` (`SNAPSHOT_VERSION`), Job IDE loads version `1` only, a file with any other version is left unchanged, older version-`1` files still load, a missing `interests` array is treated as empty, journey statuses backfill one current event, duplicate events collapse to the latest `decidedAt`, and there is no version-`2` migrate step. `parseSnapshot` in `src/core/ledger.ts` matches those notes: `record.version !== SNAPSHOT_VERSION` returns null; missing `interests` is allowed; `backfillInterestsFromJourney` and `collapseCurrentInterests` run on parse. `npm test` — 7 files, 50 passed, 1 skipped. `npm run typecheck` — `tsc --noEmit` exit 0. No Ollama work in this step.
 
 ---
 

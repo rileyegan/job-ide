@@ -1,10 +1,22 @@
 # Job IDE
 
-Local Mac app for roles you might apply to. One requisition can carry a Greenhouse posting and a manual record. The query plan says which filters each connector honors, approximates, or drops. The ledger stores the resume version you sent, whether it was a cold application or a referral, and the stages that followed.
+Local Mac app for roles you might apply to. One requisition can carry a Greenhouse posting and a manual record. The query plan says which filters each connector honors, approximates, or drops. The saved snapshot stores interest decisions and apply records separately: interest is Interested, Not for me, or Maybe later; apply is the resume version you sent, whether it was a cold application or a referral, and the stages that followed.
 
 The ledger stays on this machine. A browser session uses the browser profile. The installed app writes `ledger.json` under Application Support. A run fetches a public Greenhouse board only when you click **Run fetch**. The app does not submit applications.
 
-Apply is self-reported. You record what you sent in **What you sent**; that write is an explicit ledger row and moves the role to `applied`. Job IDE does not call ATS APIs and does not detect applications from Greenhouse, Ashby, or any other applicant-tracking system. Prefer recording a send after you mark Interested, but interest is not required. Interest keeps one current decision per role. Apply may keep more than one ledger row for the same role if you record more than one send.
+## Interest and apply
+
+Interest and apply are two different writes.
+
+**Interest** is a decision on the role: **Interested**, **Not for me**, or **Maybe later**. That write stores one current interest event (`requisitionId`, `decidedAt`, `decision`, optional note, optional resume version) and sets the role status to `interested`, `passed`, or `parked`. A later interest decision overwrites the current event for that role. Interest works with no apply ledger row, and it does not record a send.
+
+**Apply** is self-reported. You record what you sent in **What you sent**; that write is an explicit ledger row and moves the role to `applied`. Job IDE does not call ATS APIs and does not detect applications from Greenhouse, Ashby, or any other applicant-tracking system. Prefer recording a send after you mark Interested, but interest is not required. Apply may keep more than one ledger row for the same role if you record more than one send. After an application is recorded, interest can no longer be changed.
+
+## Snapshot version
+
+Saved ledgers use snapshot version `1` (`SNAPSHOT_VERSION`). Job IDE loads version `1` only. A file with any other version is left unchanged, and the splash says the ledger is not version 1.
+
+Older version-`1` files still load. A missing `interests` array is treated as empty. If a role already has status `interested`, `passed`, or `parked` and no interest event, parse backfills one current event from that status. Duplicate stored interest events collapse to the latest `decidedAt`. There is no version-`2` migrate step.
 
 After the boot splash, Job IDE opens the discovery path: set query filters, fetch boards, then open a role from the results. Connector setup stays behind **Setup** in the top bar, so the first job of a session is filter, fetch, and triage rather than connector admin.
 
